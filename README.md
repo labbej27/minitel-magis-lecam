@@ -35,7 +35,7 @@ Une lecture de 10 fiches prend environ 2 min 30, un ajout 3 min 40 avec les vér
 - Avant d'écrire, le service vérifie que la carte n'a pas changé et enregistre une copie. Ensuite, il relit tout le répertoire et le compare.
 - N'utilisez que vos propres cartes. Le logiciel est fourni sans garantie.
 
-Le dossier `copies/` et `journal.log` contiennent les répertoires lus : ce sont des données personnelles, à ne pas publier.
+Les copies de cartes et `journal.log` contiennent les répertoires lus : ce sont des données personnelles, à ne pas publier.
 
 ## Comment ça marche
 
@@ -48,37 +48,43 @@ Magis + carte  <-- ligne V.23 -->  MiniPavi  <-- WebSocket -->  serveur.py
 3. Pour chaque opération, il charge un programme d'une cinquantaine d'octets au plus et le fait exécuter.
 4. Le programme parle à la carte et renvoie le résultat.
 
-Un simple service HTTP ne suffit pas, car il ne voit pas les réponses du lecteur : d'où le WebSocket.
+Une page PHP seule ne suffit pas : MiniPavi ne rappelle un service que sur une touche de fonction, et ne lui transmet pas les réponses du lecteur. D'où ce serveur de dialogue, relié par WebSocket.
 
 ## Installation
 
-Il faut son propre serveur [MiniPavi](https://github.com/ludosevilla/minipavi) et Python 3, sans module supplémentaire (essayé avec Python 3.13).
+Il faut son propre serveur [MiniPavi](https://github.com/ludosevilla/minipavi), sous Linux avec systemd, et Python 3.9 ou plus récent, sans module supplémentaire.
 
-**1. Lancer le serveur de dialogue**
+Sur le serveur MiniPavi :
 
 ```bash
 git clone https://github.com/labbej27/minitel-magis-lecam.git
 cd minitel-magis-lecam
-python3 serveur.py              # écoute sur 127.0.0.1:8191
+sudo sh installe.sh /var/www/minitel     # le dossier web de vos services
 ```
 
-S'il tourne sur une autre machine que MiniPavi, un tunnel SSH suffit :
+Le script vérifie d'abord que tout est en place, puis installe :
+
+1. le serveur de dialogue, dans `/opt/minitel-magis-lecam`, qui démarre avec la machine et n'écoute que sur `127.0.0.1:8191` ;
+2. la page du service, `lecam/index.php`, dans le dossier web ;
+3. le code `LECAM` dans l'annuaire de MiniPaviAcc (`/etc/minipavi/paviacc.conf`, ou le second argument). Il montre la modification et demande confirmation.
+
+On peut le relancer pour mettre à jour. `retire.sh` fait l'inverse et garde le journal et les copies de cartes, qui sont dans `/var/lib/minitel-lecam`.
+
+La page de retour est une constante en tête de `index.php`.
+
+Il ne reste qu'à appeler MiniPavi depuis le Magis, carte insérée, et à demander `LECAM`.
+
+### Sans installer, pour développer
+
+```bash
+python3 serveur.py              # écoute sur 127.0.0.1:8191, écrit à côté du programme
+```
+
+Depuis une autre machine que MiniPavi, un tunnel SSH suffit :
 
 ```bash
 ssh -N -R 127.0.0.1:8191:127.0.0.1:8191 utilisateur@serveur-minipavi
 ```
-
-**2. Ajouter le service à MiniPavi**, sur le serveur MiniPavi :
-
-```bash
-sudo sh installe.sh /var/www/minitel     # le dossier web de vos services
-```
-
-Le script copie `index.php`, vérifie qu'il répond, puis propose d'ajouter le code `LECAM` à l'annuaire de MiniPaviAcc (`/etc/minipavi/paviacc.conf`). Il montre la modification et demande confirmation. `retire.sh` fait l'inverse.
-
-L'adresse du serveur et la page de retour sont deux constantes en tête de `index.php`.
-
-**3. Appeler** MiniPavi depuis le Magis, carte insérée, et demander `LECAM`.
 
 ## Sur le Minitel
 
@@ -102,6 +108,7 @@ En cas de souci, `journal.log` contient tous les octets échangés, sauf le code
 | `serveur.py` | serveur WebSocket, répétitions, menu |
 | `editeur.py` | écrans et saisie |
 | `index.php` | service MiniPavi |
+| `installe.sh`, `retire.sh`, `annuaire.sh`, `minitel-lecam.service` | installation |
 | `essais.py`, `essais_ecriture.py` | faux Magis, faux lecteur et fausse carte |
 
 Pour lancer les essais sans Minitel :

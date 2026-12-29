@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Serveur WebSocket du LECAM : lit et écrit le répertoire d'une carte Magis.
 
-    python3 serveur.py [--port 8191]        journal : journal.log à côté de ce fichier
+    python3 serveur.py [--port 8191] [--donnees DOSSIER]
+
+DOSSIER reçoit journal.log et copies/ ; par défaut, celui de ce fichier.
 """
 import argparse
 import asyncio
@@ -17,6 +19,7 @@ from editeur import texte
 
 COPIES = pathlib.Path(__file__).with_name("copies")
 JOURNAL = pathlib.Path(__file__).with_name("journal.log")
+JOURNAL_MAX = 5_000_000             # au-delà, le journal devient journal.log.1
 PAGE = (b"\x0c\x1fBAREPERTOIRE DE LA CARTE MAGIS"
         b"\x1fDAInserez la carte, puis tapez :"
         b"\x1fFA1  Lire et modifier le repertoire"
@@ -361,6 +364,8 @@ async def client(reader, writer):
     ligne = Ligne(reader, writer)
     try:
         await ligne.poignee()
+        if JOURNAL.exists() and JOURNAL.stat().st_size > JOURNAL_MAX:
+            JOURNAL.replace(JOURNAL.with_name("journal.log.1"))
         ligne.note("##### connexion")
         ligne.tache = asyncio.create_task(ligne.ecoute())
         await asyncio.sleep(0.5)            # sinon MiniPavi avale la page avec l'en-tête de connexion
@@ -382,7 +387,12 @@ async def client(reader, writer):
 async def main():
     p = argparse.ArgumentParser()
     p.add_argument("--port", type=int, default=8191)
-    port = p.parse_args().port
+    p.add_argument("--donnees", type=pathlib.Path)
+    options = p.parse_args()
+    port = options.port
+    if options.donnees:
+        global COPIES, JOURNAL
+        COPIES, JOURNAL = options.donnees / "copies", options.donnees / "journal.log"
     async with await asyncio.start_server(client, "127.0.0.1", port) as s:
         print(f"en attente sur 127.0.0.1:{port}", flush=True)
         await s.serve_forever()
