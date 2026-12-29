@@ -6,6 +6,10 @@ C'est le mécanisme prévu à l'époque pour le LECAM, le lecteur de cartes de F
 
 **Première écriture réussie sur une vraie carte le 30 décembre 2026.**
 
+![Menu du service : lire et modifier le répertoire, lire le second répertoire, essai du lecteur, annuler la dernière écriture](docs/menu.png)
+
+*Le menu du service, vu dans un émulateur Minitel.*
+
 > Pour les trames, les consignes et les codes des instructions, voir **[docs/LECAM.md](docs/LECAM.md)**.
 
 Pour faire la même chose depuis un ordinateur avec un lecteur PC/SC, voir [minitel-magis-repertoire](https://github.com/labbej27/minitel-magis-repertoire).
