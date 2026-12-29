@@ -1,0 +1,119 @@
+# Minitel Magis : lire et écrire sa carte à puce par téléphone
+
+Un service Minitel qui utilise le **lecteur de cartes intégré au Magis** pour afficher et modifier le répertoire d'une carte Magis. Pas de PC ni de lecteur de cartes à brancher : le serveur envoie au Minitel de petits programmes, et c'est le lecteur du Minitel qui les exécute.
+
+C'est le mécanisme prévu à l'époque pour le LECAM, le lecteur de cartes de France Télécom.
+
+**Première écriture réussie sur une vraie carte le 30 décembre 2026.**
+
+> Pour les trames, les consignes et les codes des instructions, voir **[docs/LECAM.md](docs/LECAM.md)**.
+
+Pour faire la même chose depuis un ordinateur avec un lecteur PC/SC, voir [minitel-magis-repertoire](https://github.com/labbej27/minitel-magis-repertoire).
+
+## Où ça en est
+
+| Fonction | Fausse carte | Vraie carte, sur un Magis |
+|---|---|---|
+| Lire le répertoire personnel (`6F11`) | oui | **oui** |
+| Ajouter une fiche | oui | **oui** |
+| Modifier ou supprimer une fiche | oui | pas encore essayé |
+| Annuler la dernière écriture | oui | pas encore essayé |
+| Lire le second répertoire (`6F3A`) | oui | pas encore abouti |
+| Magis Club, LECAM externe | non | pas encore essayé |
+
+Une lecture de 10 fiches prend environ 2 min 30, un ajout 3 min 40 avec les vérifications : le Minitel n'émet qu'à 75 bauds.
+
+## ⚠️ Avant d'écrire sur une carte
+
+- **Trois codes faux bloquent la carte.** Le service lit d'abord le nombre d'essais restants et n'utilise jamais le dernier.
+- Il propose `0000`, le code des cartes neuves. Si ce code est refusé, il le dit et laisse taper le bon.
+- **Le code passe en clair** par la ligne téléphonique et par la passerelle. Il reste affiché pendant la saisie, car la ligne peut abîmer une touche et un chiffre faux coûterait un essai. Il est masqué dans le journal du serveur.
+- Avant d'écrire, le service vérifie que la carte n'a pas changé et enregistre une copie. Ensuite, il relit tout le répertoire et le compare.
+- N'utilisez que vos propres cartes. Le logiciel est fourni sans garantie.
+
+Le dossier `copies/` et `journal.log` contiennent les répertoires lus : ce sont des données personnelles, à ne pas publier.
+
+## Comment ça marche
+
+```
+Magis + carte  <-- ligne V.23 -->  MiniPavi  <-- WebSocket -->  serveur.py
+```
+
+1. `index.php`, le service MiniPavi, relie l'appel à `serveur.py`.
+2. `serveur.py` ouvre une session avec le lecteur du Minitel.
+3. Pour chaque opération, il charge un programme d'une cinquantaine d'octets au plus et le fait exécuter.
+4. Le programme parle à la carte et renvoie le résultat.
+
+Un simple service HTTP ne suffit pas, car il ne voit pas les réponses du lecteur : d'où le WebSocket.
+
+## Installation
+
+Il faut son propre serveur [MiniPavi](https://github.com/ludosevilla/minipavi) et Python 3, sans module supplémentaire (essayé avec Python 3.13).
+
+**1. Lancer le serveur de dialogue**
+
+```bash
+git clone https://github.com/labbej27/minitel-magis-lecam.git
+cd minitel-magis-lecam
+python3 serveur.py              # écoute sur 127.0.0.1:8191
+```
+
+S'il tourne sur une autre machine que MiniPavi, un tunnel SSH suffit :
+
+```bash
+ssh -N -R 127.0.0.1:8191:127.0.0.1:8191 utilisateur@serveur-minipavi
+```
+
+**2. Ajouter le service à MiniPavi**, sur le serveur MiniPavi :
+
+```bash
+sudo sh installe.sh /var/www/minitel     # le dossier web de vos services
+```
+
+Le script copie `index.php`, vérifie qu'il répond, puis propose d'ajouter le code `LECAM` à l'annuaire de MiniPaviAcc (`/etc/minipavi/paviacc.conf`). Il montre la modification et demande confirmation. `retire.sh` fait l'inverse.
+
+L'adresse du serveur et la page de retour sont deux constantes en tête de `index.php`.
+
+**3. Appeler** MiniPavi depuis le Magis, carte insérée, et demander `LECAM`.
+
+## Sur le Minitel
+
+| Menu | |
+|---|---|
+| **1** | lire et modifier le répertoire |
+| **2** | lire le second répertoire |
+| **3** | essai du lecteur : il affiche BONJOUR |
+| **4** | remettre la carte comme avant la dernière écriture |
+
+Dans le répertoire : **A** ajouter, **M** modifier, **S** supprimer, **E** écrire sur la carte. Rien n'est écrit avant **E** et la présentation du code.
+
+En cas de souci, `journal.log` contient tous les octets échangés, sauf le code.
+
+## Les fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `lecam.py` | blocs, CRC, consignes, réponses, recoupement des copies abîmées |
+| `carte.py` | programmes envoyés au lecteur, opérations sur la carte, format des fiches |
+| `serveur.py` | serveur WebSocket, répétitions, menu |
+| `editeur.py` | écrans et saisie |
+| `index.php` | service MiniPavi |
+| `essais.py`, `essais_ecriture.py` | faux Magis, faux lecteur et fausse carte |
+
+Pour lancer les essais sans Minitel :
+
+```bash
+python3 serveur.py --port 8192 &
+python3 essais.py 8192
+python3 essais_ecriture.py 8192
+```
+
+Ils simulent aussi une ligne bruitée, des codes faux et une écriture interrompue.
+
+## Remerciements
+
+- **nathaantfm**, pour ses captures des échanges entre un Magis et une carte, et pour avoir montré que la ROM lit les cartes avec l'interpréteur LECAM.
+- Le [forum du Musée du Minitel](https://forum.museeminitel.fr/t/les-mysteres-du-lecam-du-magis-club/1918), et ceux qui ont numérisé la STUCAM, le manuel CPLECAM et la ROM.
+- **ludosevilla**, pour [MiniPavi](https://github.com/ludosevilla/minipavi).
+
+Code écrit avec l'aide de Claude. Licence MIT.
