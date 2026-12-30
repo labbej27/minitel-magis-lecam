@@ -350,9 +350,9 @@ Dans un fichier à enregistrements comme `6F3A`, transmettre chaque fiche vide c
 
 Réponse relevée quand les fiches 3 à 10 sont vides : `0B 04 18 90 00 00`. R09 vaut 11 : le lecteur a fait huit tours de boucle. En une demande, on sait donc qu'il ne reste plus de fiche.
 
-### Lire plusieurs morceaux par réponse ❔
+### Lire plusieurs morceaux par réponse ✅
 
-Essayé sur simulateur seulement. Le service ne le fait que si la réponse à la mise en mode arrive à 1200 bauds, ce que MiniPavi ne permet pas.
+Vérifié sur mon Magis le 30 décembre 2026 : jusqu'à 9 blocs dans une réponse, pour le répertoire `6F11`. La version pour `6F3A` (`prog_fiches`) n'a tourné que sur simulateur. Le service ne le fait que si la réponse à la mise en mode arrive à 1200 bauds, ce que MiniPavi ne permet pas.
 
 Le programme boucle : INPUT, SEND de l'en-tête et des 26 octets lus, puis ADD (`88 0A 1A`) sur l'adresse basse. Il finit par un SEND de l'en-tête seul, qui sert de marque de fin. Chaque SEND donne un bloc numéroté, 15 au plus. Le serveur garde les blocs justes et redemande à partir du premier qui manque (`1F 3C 2A 6n 0D`). L'adresse contenue dans chaque bloc permet de vérifier qu'il est à sa place. Si la série échoue, le service reprend la lecture morceau par morceau. Voir `prog_serie` et `prog_fiches` dans `carte.py`.
 
@@ -395,7 +395,7 @@ Une fiche vide ne contient que des `FF`. Si EXT1 ne vaut pas `FF`, la fin du num
 
 - Le **Magis Club** et un **LECAM externe** répondent-ils aux mêmes trames ? Rien n'a encore été essayé.
 - La saisie au clavier gérée par le lecteur (ENTER). Le code pourrait alors être tapé et présenté sans jamais passer par la ligne.
-- Le retournement du modem fait passer les réponses de 75 à 1200 bauds. Il marche avec mon Magis et un modem d'essai, qui n'est pas dans ce dépôt : 10 fiches lues en 27 s au lieu de 2 min 30.
+- Le retournement du modem fait passer les réponses de 75 à 1200 bauds. Il marche avec mon Magis et un modem d'essai, qui n'est pas dans ce dépôt : 10 fiches lues en 15 s au lieu de 2 min 30, un ajout vérifié en 37 s au lieu de 3 min 40.
 - Les instructions `AE` et `A0` à `B7`.
 
 ## Sources

@@ -28,6 +28,8 @@ Pour faire la même chose depuis un ordinateur avec un lecteur PC/SC, voir [mini
 
 Une lecture de 10 fiches prend environ 2 min 30, un ajout 3 min 40 avec les vérifications : le Minitel n'émet qu'à 75 bauds.
 
+Le lecteur sait aussi retourner le modem pour répondre à 1200 bauds. MiniPavi ne le permet pas, mais avec un modem d'essai, qui n'est pas dans ce dépôt, mon Magis lit les 10 fiches en 15 s et fait un ajout vérifié en 37 s. Le service reconnaît tout seul une ligne rapide et demande alors plusieurs morceaux par réponse ; `--lent` l'en empêche.
+
 ## ⚠️ Avant d'écrire sur une carte
 
 - **Trois codes faux bloquent la carte.** Le service lit d'abord le nombre d'essais restants et n'utilise jamais le dernier.
