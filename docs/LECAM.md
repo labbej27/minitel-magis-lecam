@@ -180,12 +180,12 @@ Les noms sont ceux du compilateur CPLECAM. Les codes viennent de la table des in
 | `5n` | LDR | `5n Rd` données (n+1 octets) | ✅ |
 | `0A` | INPUT, la carte répond des données | `0A INS Ra longueur Rte` | ✅ |
 | `0B` | OUTPUT, on envoie des données à la carte | `0B INS Ra longueur Rs Rte` | ✅ |
-| `10` | IF | `10 mode\|n adr Rs` valeurs | ✅ mode `90` |
+| `10` | IF | `10 mode\|n adr Rs` valeurs | ✅ modes `90` et `B0` |
 | `19` | SEND, envoi au serveur | `19 type\|n` opérande | ✅ type `40` |
 | `1A` | DISP, affichage sur l'écran | `1A type\|n` opérande | ✅ type `20` |
 | `17` | STOP | `17` | ✅ |
 | `13` | RET, retour de sous-programme | `13` | ✅ erreur `81` sans appel |
-| `8n` | ADD | `8n Rd Rs`, ou `(8+n) Rd` valeurs, par exemple `88 09 01` = R09 + 1 | 📖 |
+| `8n` | ADD | `8n Rd Rs`, ou `(8+n) Rd` valeurs, par exemple `88 09 01` = R09 + 1 | ✅ `88`, les autres 📖 |
 | `0E` | MHT, carte hors tension | `0E` | 📖 |
 | `0F` | MST, carte sous tension | `0F Rte` | 📖 |
 
@@ -199,14 +199,14 @@ Les noms sont ceux du compilateur CPLECAM. Les codes viennent de la table des in
 | Mode | Condition du saut | |
 |---|---|---|
 | `90` | registres égaux aux valeurs | ✅ |
-| `B0` | registres différents des valeurs | 📖 |
+| `B0` | registres différents des valeurs | ✅ |
 | `80` | registres égaux à d'autres registres | ❔ |
 
 Le quartet bas est la longueur moins un : `10 B1 80 0D 0C 90 00` saute si R0C-R0D est différent de `90 00`.
 
 ### Les adresses
 
-Si le bit 15 est à 1, l'adresse est **relative au début de l'instruction**, sur 15 bits signés : `80 0A` = 10 octets plus loin ✅, `FF E8` = 24 octets avant 📖. Sinon, elle est absolue.
+Si le bit 15 est à 1, l'adresse est **relative au début de l'instruction**, sur 15 bits signés : `80 0A` = 10 octets plus loin ✅, `FF E2` = 30 octets avant ✅. Sinon, elle est absolue.
 
 ### Les autres codes reconnus
 
@@ -329,9 +329,28 @@ Première écriture réussie le 30 décembre 2026 : une fiche de 14 octets à ce
 
 Le format des fiches est décrit dans [minitel-magis-repertoire](https://github.com/labbej27/minitel-magis-repertoire#format-dune-fiche-répertoire).
 
+### Chercher la première fiche non vide ✅
+
+Dans un fichier à enregistrements comme `6F3A`, transmettre chaque fiche vide coûterait plusieurs secondes. Ce programme les saute dans le lecteur, sans rien envoyer. Ici, il part de la fiche 3 d'un fichier de 10 fiches de 24 octets, déjà sélectionné :
+
+```
+     50 90 00  50 07 A0
+     51 09 03 04             fiche 3, mode absolu
+ 0   0A B2 09 18 90          INPUT : A0 B2 03 04 18
+ 5   10 B0 80 1F 0C 90       IF SW1 (R0C) différent de 90, va en 36
+11   10 B0 80 0C 0F FF       IF le nom ne commence pas par FF, va en 23
+17   10 90 80 0A 19 FF       IF l'octet de longueur vaut FF, va en 27
+23   19 5D 09  17            fiche trouvée : SEND R09 à R26, STOP
+27   88 09 01                R09 = R09 + 1
+30   10 B0 FF E2 09 0B       IF R09 différent de 11, retour en 0
+36   19 45 09  17            fin : l'en-tête seul
+```
+
+Réponse relevée quand les fiches 3 à 10 sont vides : `0B 04 18 90 00 00`. R09 vaut 11 : le lecteur a fait huit tours de boucle. En une demande, on sait donc qu'il ne reste plus de fiche.
+
 ### Écrire une fiche du second répertoire ✅
 
-Le service lit et écrit ce répertoire sur une vraie carte, depuis un vrai Magis, depuis le 30 décembre 2026. L'exemple ci-dessous suit le même programme avec un autre contenu.
+Le service lit et écrit ce répertoire sur une vraie carte, depuis un vrai Magis, depuis le 30 décembre 2026. L'exemple ci-dessous suit le même programme avec un autre contenu. Réponse relevée : `01 04 18 90 00 00`.
 
 `6F3A` est un fichier à enregistrements : on écrit une fiche entière avec UPDATE RECORD (`DC`), P1 = numéro de la fiche, P2 = `04`. Le code doit avoir été présenté, comme ci-dessus. Ici, une fiche de 24 octets, « ESSAI », 811 :
 
