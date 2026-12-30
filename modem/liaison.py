@@ -8,7 +8,7 @@ class Service:
     async def ouvre(self, port, hote="127.0.0.1"):
         self.r, self.w = await asyncio.wait_for(asyncio.open_connection(hote, port), 5)
         cle = base64.b64encode(os.urandom(16)).decode()
-        self.w.write((f"GET / HTTP/1.1\r\nHost: {hote}:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+        self.w.write((f"GET /modem HTTP/1.1\r\nHost: {hote}:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                       f"Sec-WebSocket-Key: {cle}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
         if b" 101 " not in (await asyncio.wait_for(self.r.readuntil(b"\r\n\r\n"), 5)).split(b"\r\n")[0]:
             raise OSError("refus du service")

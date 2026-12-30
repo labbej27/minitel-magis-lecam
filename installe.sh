@@ -63,7 +63,7 @@ echo "ok  serveur de dialogue sur 127.0.0.1:8191, démarré avec la machine"
 # --- Page du service
 mkdir -p "$WEB/lecam"
 install -m 644 index.php "$WEB/lecam/index.php"
-curl -s -m 5 -d '{"PAVI":{"fctn":"CNX"}}' http://127.0.0.1/lecam/ | grep -q connectToWs \
+curl -s -m 5 -d '{"PAVI":{"fctn":"SUITE","context":"choix"}}' http://127.0.0.1/lecam/ | grep -q connectToWs \
   || arret "http://127.0.0.1/lecam/ ne répond pas comme prévu : $WEB est-il bien la racine web ?"
 echo "ok  service http://127.0.0.1/lecam/"
 

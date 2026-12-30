@@ -28,9 +28,13 @@ PAGE = (b"\x0c\x1fBAREPERTOIRE DE LA CARTE MAGIS"
         b"\x1fGA2  Lire et modifier le 2e repertoire"
         b"\x1fHA3  Essai du lecteur (BONJOUR)"
         b"\x1fIA4  Annuler la derniere ecriture"
-        b"\x1fKASommaire : retour a l'accueil"
-        b"\x1fMALa ligne est lente : comptez deux a cinq"
-        b"\x1fNAminutes. Rien n'est ecrit sans le code.\x1fOA")
+        b"\x1fKASommaire : ")
+PAGE_75 = (b"retour a l'accueil"
+           b"\x1fMALa ligne est lente : comptez deux a cinq"
+           b"\x1fNAminutes. Rien n'est ecrit sans le code.\x1fOA")
+PAGE_1200 = (b"raccrocher"            # appel reçu par modem/modem.py
+             b"\x1fMAModem retourne : reponses a 1200 bauds."
+             b"\x1fNARien n'est ecrit sans le code.\x1fOA")
 PAR_PAGE = 16
 LENT = False
 
@@ -43,7 +47,7 @@ class Ligne:
     def __init__(self, reader, writer):
         self.r, self.w, self.recu, self.debut = reader, writer, bytearray(), time.monotonic()
         self.retournement, self.dernier, self.crc = False, 0, False
-        self.secret = self.crc_serveur = self.rapide = False
+        self.secret = self.crc_serveur = self.rapide = self.modem = False
         self.heures = collections.deque(maxlen=20)      # arrivée des derniers octets, pour mesurer le débit
         self.paires = set()                 # copies faites pendant cet appel
 
@@ -65,6 +69,7 @@ class Ligne:
 
     async def poignee(self):
         entete = (await asyncio.wait_for(self.r.readuntil(b"\r\n\r\n"), 5)).decode("latin1")
+        self.modem = entete.startswith("GET /modem ")
         cle = next(l.split(":", 1)[1].strip() for l in entete.split("\r\n") if l.lower().startswith("sec-websocket-key"))
         ok = base64.b64encode(hashlib.sha1((cle + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
         self.w.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
@@ -473,7 +478,7 @@ async def service(ligne):
     message = ""
     while True:
         ligne.recu.clear()
-        ligne.envoie(PAGE + (b"\x1fPA" + texte(message[:40]) if message else b""), "page")
+        ligne.envoie(PAGE + (PAGE_1200 if ligne.modem else PAGE_75) + (b"\x1fPA" + texte(message[:40]) if message else b""), "page")
         message = ""
         genre, choix = await ligne.touche()
         if (genre, choix) == ("f", editeur.SOMMAIRE):

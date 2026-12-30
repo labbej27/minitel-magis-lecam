@@ -14,7 +14,7 @@ Le lecteur du Magis répond d'habitude à 75 bauds. Il sait pourtant demander au
 | Retournement et longues réponses | ✅ | ✅ le 30 décembre 2026, 28 retournements sur 28 au dernier long appel, avec une première version branchée par SIP |
 | Récepteur `v23.c` | ✅ | ✅ relit sans perte les caractères enregistrés pendant ces appels |
 | Menu vocal, connexion et premier retournement avec la version de ce dépôt, par AudioSocket | ✅ | ✅ par le réseau téléphonique |
-| Correction d'erreurs dans le sens 1200 bauds, ajoutée après ce premier appel, où la ligne était trop mauvaise | ✅ | pas encore essayée |
+| Correction d'erreurs dans le sens 1200 bauds, ajoutée après ce premier appel, où la ligne était trop mauvaise | ✅ | ✅ mise en route, puis retournement réussi ; les durées sur cette ligne ne sont pas encore relevées |
 
 ## L'échange, pas à pas
 
@@ -105,7 +105,11 @@ L'appelant entend alors le menu :
 - **aucune touche pendant 3 secondes, ou une autre touche** : MiniPavi, comme avant ;
 - si le modem est arrêté ou occupé, une annonce le dit et l'appel continue vers MiniPavi.
 
-Tous les appels attendent donc environ 13 secondes de plus. Il faut un téléphone à fréquences vocales pour taper 1, puis appuyer sur Connexion/Fin à la tonalité.
+Tous les appels attendent donc environ 14 secondes de plus. Il faut un téléphone à fréquences vocales pour taper 1, puis appuyer sur Connexion/Fin à la tonalité.
+
+L'annonce est celle de ma passerelle. Pour la vôtre, remplacez `modem/voix/menu.wav` avant l'installation (WAV mono, 8 kHz, 16 bits).
+
+Le code `LECAM` de l'annuaire reste utilisable. Quand le modem est installé, il affiche d'abord une page qui conseille de rappeler et de taper 1. **Suite** continue quand même par MiniPavi, à 75 bauds.
 
 Le journal du modem : `journalctl -u minitel-lecam-modem -f`. La ligne de fin compte les blocs répétés, qui disent la qualité de la ligne. Il ne contient ni le numéro de l'appelant ni les octets échangés.
 
