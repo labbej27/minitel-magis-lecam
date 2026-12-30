@@ -8,6 +8,7 @@ DOSSIER reçoit journal.log et copies/ ; par défaut, celui de ce fichier.
 import argparse
 import asyncio
 import base64
+import datetime
 import hashlib
 import pathlib
 import time
@@ -23,7 +24,7 @@ JOURNAL_MAX = 5_000_000             # au-delà, le journal devient journal.log.1
 PAGE = (b"\x0c\x1fBAREPERTOIRE DE LA CARTE MAGIS"
         b"\x1fDAInserez la carte, puis tapez :"
         b"\x1fFA1  Lire et modifier le repertoire"
-        b"\x1fGA2  Lire le second repertoire (6F3A)"
+        b"\x1fGA2  Lire et modifier le 2e repertoire"
         b"\x1fHA3  Essai du lecteur (BONJOUR)"
         b"\x1fIA4  Annuler la derniere ecriture"
         b"\x1fKASommaire : retour a l'accueil"
@@ -41,6 +42,7 @@ class Ligne:
         self.r, self.w, self.recu, self.debut = reader, writer, bytearray(), time.monotonic()
         self.retournement, self.dernier, self.crc = False, 0, False
         self.secret = self.crc_serveur = False
+        self.paires = set()                 # copies faites pendant cet appel
 
     def note(self, texte):
         ligne = f"{time.strftime('%d/%m %H:%M:%S')} {time.monotonic() - self.debut:7.2f}  {texte}"
@@ -212,12 +214,12 @@ async def ouvre_carte(ligne):
 
 
 async def second_repertoire(ligne):
-    fiches, nombre, n = await (await ouvre_carte(ligne)).adn()
-    image = bytearray(b"\xff" * nombre * n)
-    for i, d in fiches:
-        image[(i - 1) * n:i * n] = d
-    copie(ligne, "6f3a", bytes(image))
-    await montre(ligne, "SECOND REPERTOIRE", [carte.decode_adn(d) for _, d in fiches])
+    image, n = await (await ouvre_carte(ligne)).adn()
+    copie(ligne, "6f3a", image)
+
+    async def ecrire(avant, _, cible):
+        return await ecriture_adn(ligne, avant, cible, n)
+    await editeur.EditeurAdn(ligne, image, n, ecrire).boucle()
 
 
 async def repertoire(ligne):
@@ -225,12 +227,21 @@ async def repertoire(ligne):
     copie(ligne, "6f11", data.ljust(taille, b"\xff"))
 
     async def ecrire(avant, connus, cible):
-        return await ecriture(ligne, avant, connus, cible)
+        return await ecriture_image(ligne, avant, connus, cible)
     await editeur.Editeur(ligne, data, taille, ecrire).boucle()
 
 
-async def ecriture(ligne, avant, connus, cible):
-    """Demande le code et écrit ; False si l'utilisateur renonce. Lève carte.Refus."""
+def ecriture_image(ligne, avant, connus, cible):
+    return ecriture(ligne, avant, cible, "", lambda c, *code: c.ecrit_image(avant, connus, cible, *code))
+
+
+def ecriture_adn(ligne, avant, cible, n):
+    return ecriture(ligne, avant, cible, "-6f3a", lambda c, *code: c.ecrit_adn(avant, cible, n, *code))
+
+
+async def ecriture(ligne, avant, cible, sorte, ecrit):
+    """Demande le code et écrit ; False si l'utilisateur renonce. Lève carte.Refus.
+    ecrit(carte, code, d_office, pret) fait l'écriture."""
     refuses, message, defaut = set(), "Code de la carte", True
     while True:
         r = await editeur.demande_code(ligne, message, defaut)
@@ -241,15 +252,16 @@ async def ecriture(ligne, avant, connus, cible):
             message = "Ce code vient d'etre refuse. Un autre :"
             continue
         ligne.envoie(b"".join(editeur.ligne_de(i) for i in range(19, 24)), "zone effacée")
-        # Les deux images vont ensemble : le choix 4 y reconnaît la carte, même à moitié écrite.
+
         def pret():
-            nom = time.strftime("%Y%m%d-%H%M%S")
-            copie(ligne, "avant", avant, nom)
-            copie(ligne, "apres", cible, nom)
+            # Les deux images vont ensemble : le choix 4 y reconnaît la carte, même à moitié écrite.
+            nom = nom_copie()
+            copie(ligne, "avant" + sorte, avant, nom)
+            copie(ligne, "apres" + sorte, cible, nom)
+            ligne.paires.add(nom)
         ligne.crc_serveur = True
         try:
-            c = await ouvre_carte(ligne)
-            await c.ecrit_image(avant, connus, cible, code, d_office, pret)
+            await ecrit(await ouvre_carte(ligne), code, d_office, pret)
             ligne.note("   ÉCRITURE VÉRIFIÉE")
             return True
         except carte.CodeRefuse as e:
@@ -265,39 +277,110 @@ async def ecriture(ligne, avant, connus, cible):
             await ligne.calme()
 
 
-async def annule(ligne):
-    """Remet la carte comme avant la dernière écriture. La carte est reconnue octet par octet :
-    chacun doit valoir l'image d'avant ou celle d'après."""
-    c = await ouvre_carte(ligne)
-    taille = await c.ouvre_repertoire()
-    paires = []
-    for p in sorted(COPIES.glob("*-avant.bin"), reverse=True):
+def nom_copie():
+    """Date et microsecondes : deux appels simultanés ne doivent pas écraser leurs copies."""
+    while True:
+        nom = f"{datetime.datetime.now():%Y%m%d-%H%M%S-%f}"
+        if not any(COPIES.glob(nom + "-*")):
+            return nom
+
+
+def paires(sorte, taille):
+    """[(nom, avant, après)] des écritures passées, la dernière d'abord."""
+    r = []
+    for p in sorted(COPIES.glob(f"*-avant{sorte}.bin"), reverse=True):
         q = p.with_name(p.name.replace("avant", "apres"))
         if q.exists() and p.stat().st_size == q.stat().st_size == taille:
-            paires.append((p.read_bytes(), q.read_bytes()))
-    lu = b""
-    while paires and len(lu) < max(carte.fin_utile(x) for p in paires for x in p):
-        c.avance(f"Lecture : {len(lu)} octets")
-        lu += await c.relit(len(lu), taille)
-        paires = [p for p in paires if all(o in (a, b) for o, a, b in zip(lu, *p))]
-    if not paires:
-        raise carte.Refus("Pas d'ecriture connue sur cette carte.")
-    actuel = lu.ljust(taille, b"\xff")
-    # Une remise interrompue laisse une paire dont l'« avant » est la carte abîmée : on la saute.
-    avant = next((a for a, _ in paires if a != actuel and carte.fiches(a) is not None), None)
-    if avant is None:
-        raise carte.Refus("La carte est deja comme avant.")
-    await montre(ligne, "CONTENU A REMETTRE", carte.decode_repertoire(avant), b"Suite Retour : pages   Sommaire : fin")
+            r.append((p.name.split("-avant")[0], p.read_bytes(), q.read_bytes()))
+    return r
+
+
+INCONNUE = "Pas d'ecriture connue sur cette carte."
+
+
+async def annule(ligne):
+    """Remet la carte comme avant la dernière écriture. La carte est reconnue octet par octet :
+    chacun doit valoir l'image d'avant ou celle d'après. Une carte vide ne prouve rien : elle
+    n'est acceptée que si l'écriture date de cet appel."""
+    ligne.envoie(b"\x0c" + editeur.en(8, 1, "Annuler la derniere ecriture :") + editeur.en(10, 1, "1  du repertoire")
+                 + editeur.en(11, 1, "2  du 2e repertoire") + editeur.en(13, 1, "Sommaire : menu"), "question")
+    t = None
+    while t not in (("c", "1"), ("c", "2")):
+        t = await ligne.touche()
+        if t[0] == "f" and t[1] in (editeur.SOMMAIRE, editeur.RETOUR, editeur.ANNULATION):
+            raise editeur.Quitte
+    ligne.envoie(b"\x1fUALecture en cours...\x18", "avancement")
+    if t[1] == "1":
+        actuel, avant, connus = await _trouve_image(ligne)
+        titre, fiches = "CONTENU A REMETTRE", carte.decode_repertoire(avant)
+        ecrit = lambda: ecriture_image(ligne, actuel, connus, avant)
+    else:
+        actuel, avant, n = await _trouve_adn(ligne)
+        titre, fiches = "FICHES A REMETTRE", []
+        a, b = carte.tranches(actuel, n), carte.tranches(avant, n)
+        for r in a:
+            if a[r] != b[r]:
+                f = carte.FicheAdn(r, b[r])
+                fiches.append((f.nom or "(vide)", f.numero, f"no {r}"))
+        ecrit = lambda: ecriture_adn(ligne, actuel, avant, n)
+    await montre(ligne, titre, fiches, b"Suite Retour : pages   Sommaire : fin")
     ligne.envoie(b"\x0c", "page")
-    if not await editeur.confirme(ligne, 10, "Remettre ce contenu sur la carte ?") \
-            or not await ecriture(ligne, actuel, len(lu), avant):
+    if not await editeur.confirme(ligne, 10, "Remettre ce contenu sur la carte ?") or not await ecrit():
         raise carte.Refus("Rien n'a ete ecrit.")
     raise carte.Refus("Carte remise comme avant, verifiee.")
 
 
+async def _trouve_image(ligne):
+    c = await ouvre_carte(ligne)
+    taille = await c.ouvre_repertoire()
+    lu, possibles = b"", paires("", taille)
+    while possibles and len(lu) < max(carte.fin_utile(x) for p in possibles for x in p[1:]):
+        c.avance(f"Lecture : {len(lu)} octets")
+        lu += await c.relit(len(lu), taille)
+        possibles = [p for p in possibles if all(o in (a, b) for o, a, b in zip(lu, *p[1:]))]
+    if not carte.fin_utile(lu):
+        possibles = [p for p in possibles if p[0] in ligne.paires]
+    if not possibles:
+        raise carte.Refus(INCONNUE)
+    actuel = lu.ljust(taille, b"\xff")
+    # Une remise interrompue laisse une paire dont l'« avant » est la carte abîmée : on la saute.
+    avant = next((a for _, a, _ in possibles if a != actuel and carte.fiches(a) is not None), None)
+    if avant is None:
+        raise carte.Refus("La carte est deja comme avant.")
+    return actuel, avant, len(lu)
+
+
+async def _trouve_adn(ligne):
+    """Relit les fiches changées par chaque écriture passée, et deux autres pour reconnaître la carte."""
+    c = await ouvre_carte(ligne)
+    nombre, n = await c.ouvre_adn()
+    lues, deja = {}, False
+    for nom, avant, apres in paires("-6f3a", nombre * n)[:20]:
+        a, b = carte.tranches(avant, n), carte.tranches(apres, n)
+        changees = [r for r in a if a[r] != b[r]]
+        temoins = [r for r in a if a[r] == b[r] and carte.fin_utile(a[r])][:2]
+        for r in temoins + changees:
+            if r not in lues:
+                c.avance(f"Lecture : fiche {r}")
+                lues[r] = await c.relit_fiche(r, n)
+            if not all(o in (x, y) for o, x, y in zip(lues[r], a[r], b[r])):
+                break
+        else:
+            if not any(carte.fin_utile(lues[r]) for r in temoins + changees) and nom not in ligne.paires:
+                continue
+            if all(lues[r] == a[r] for r in changees):
+                deja = True
+                continue
+            if any(carte.fin_utile(a[r]) and not carte.FicheAdn(r, a[r]).lisible for r in changees):
+                continue                        # « avant » d'une remise interrompue
+            actuel = b"".join(lues[r] if r in changees else a[r] for r in a)
+            return actuel, avant, n
+    raise carte.Refus("La carte est deja comme avant." if deja else INCONNUE)
+
+
 def copie(ligne, fichier, data, nom=None):
     COPIES.mkdir(mode=0o700, exist_ok=True)
-    p = COPIES / f"{nom or time.strftime('%Y%m%d-%H%M%S')}-{fichier}.bin"
+    p = COPIES / f"{nom or nom_copie()}-{fichier}.bin"
     p.write_bytes(data)
     p.chmod(0o600)
     ligne.note(f"   copie : {p.name}, {len(data)} octets")

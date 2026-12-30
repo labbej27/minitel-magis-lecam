@@ -71,8 +71,8 @@ class Magis:
         for t in touches:
             key(self.w, t); await asyncio.sleep(0.03)
 
-    async def lit(self):
-        await self.branche(); await self.attend(b"\x1fOA"); await self.tape(b"1")
+    async def lit(self, choix=b"1"):
+        await self.branche(); await self.attend(b"\x1fOA"); await self.tape(choix)
         await self.attend(b"E Ecrire"); await self.attend(b"menu")
 
     async def fin(self):
@@ -95,6 +95,29 @@ async def cas(nom, port, bruit, gestes, attendu, final, contenu=A, n_codes=None,
     await m.fin()
     print("ok ", nom, "| codes présentés", len(m.puce.presentations), "| écritures", m.puce.ecritures, "| essais restants", m.puce.essais, flush=True)
     return m
+
+
+def adn(fiches, nombre=12, brutes=()):
+    """Image de 6F3A : {rang: (nom, numéro)}, et des fiches brutes."""
+    d = dict(brutes) | {r: C.FicheAdn.neuve(r, *f, 24).brut for r, f in fiches.items()}
+    return b"".join(d.get(r, b"\xff" * 24) for r in range(1, nombre + 1))
+
+
+async def cas_adn(nom, port, bruit, gestes, attendu, final, contenu, n_codes=None, choix=b"2", **puce):
+    if len(sys.argv) > 3 and sys.argv[3] not in nom: return
+    m = Magis(port, Carte(image(A), adn=contenu, **puce), bruit)
+    m.puce.traine = False
+    if choix:
+        await m.branche(); await m.attend(b"\x1fOA"); await m.tape(choix)
+        if gestes: await m.attend(b"E Ecrire"); await m.attend(b"menu")
+    if gestes: await gestes(m)
+    if attendu: await m.attend(attendu)
+    d = m.puce.fichiers.get(0x6F3A, b"")
+    assert d == final, (nom, [(f.rang, f.nom, f.numero) for f in C.fiches_adn(d, 24)])
+    assert m.puce.fichiers[0x6F11] == image(A)
+    if n_codes is not None: assert len(m.puce.presentations) == n_codes, (nom, m.puce.presentations)
+    await m.fin()
+    print("ok ", nom, "| codes présentés", len(m.puce.presentations), "| écritures", m.puce.ecritures, "| essais restants", m.puce.essais, flush=True)
 
 
 async def ajoute(m):
@@ -138,11 +161,11 @@ async def main():
         """L'écriture casse au 2e bloc, on raccroche, on rappelle et on remet la carte."""
         await supprime(m); await m.attend(b"Interrompue !"); m.puce.panne = 0
         assert m.puce.fichiers[0x6F11] not in (image(m.depart), image(m.voulu)); m.w.close(); m.t.cancel()
-        m.vu.clear(); await m.branche(); await m.attend(b"\x1fOA"); await m.tape(b"4")
+        m.vu.clear(); await m.branche(); await m.attend(b"\x1fOA"); await m.tape(b"4"); await m.attend(b"Sommaire : menu"); await m.tape(b"1")
         await m.attend(b"CONTENU A REMETTRE"); await m.attend(b"fin"); await m.tape(SOMMAIRE)
         await m.attend(b"Remettre ce contenu"); await m.tape(ENVOI); await m.attend(b"Code :"); await m.tape(ENVOI)
         await m.attend(b"Refaites le choix 4"); m.puce.panne = None          # la remise casse aussi, avant tout octet
-        await m.tape(b"4"); await m.attend(b"CONTENU A REMETTRE"); await m.attend(b"fin"); await m.tape(SOMMAIRE)
+        await m.tape(b"4"); await m.attend(b"Sommaire : menu"); await m.tape(b"1"); await m.attend(b"CONTENU A REMETTRE"); await m.attend(b"fin"); await m.tape(SOMMAIRE)
         await m.attend(b"Remettre ce contenu"); await m.tape(ENVOI); await m.attend(b"Code :"); await m.tape(ENVOI)
         await m.attend(b"remise comme avant")
 
@@ -154,6 +177,52 @@ async def main():
         assert not m.vu, bytes(m.vu)
 
     async def renonce(m): await ajoute(m); await m.tape(ANNUL)
+
+    async def adn_supprime(m):
+        await m.tape(b"S"); await m.attend(b"numero :"); await m.tape(b"1", ENVOI)
+        await m.attend(b"Supprimer PAUL"); await m.tape(ENVOI); await m.attend(b"Supprimee")
+        await m.tape(b"M"); await m.attend(b"numero :"); await m.tape(b"1", ENVOI)
+        await m.attend(b"Nom    :"); await m.tape(b"2", ENVOI); await m.attend(b"Numero :"); await m.tape(b"4", ENVOI)
+        await m.attend(b"Modifiee"); await m.tape(b"E"); await m.attend(b"Code :"); await m.tape(ENVOI)
+
+    async def adn_panne(m):
+        await adn_supprime(m); await m.attend(b"Interrompue !"); m.puce.panne = None
+        assert m.puce.fichiers[0x6F3A] not in (D, DS); m.w.close(); m.t.cancel()
+        m.vu.clear(); await m.branche(); await m.attend(b"\x1fOA"); await adn_annule(m)
+
+    async def adn_annule(m):
+        await m.tape(b"4"); await m.attend(b"Sommaire : menu"); await m.tape(b"2")
+        await m.attend(b"FICHES A REMETTRE"); await m.attend(b"PAUL"); await m.attend(b"fin"); await m.tape(SOMMAIRE)
+        await m.attend(b"Remettre ce contenu"); await m.tape(ENVOI); await m.attend(b"Code :"); await m.tape(ENVOI)
+        await m.attend(b"remise comme avant")
+
+    async def adn_inconnue(m):
+        """Une carte vide, d'un autre appelant, ne doit rien montrer des copies."""
+        await m.branche(); await m.attend(b"\x1fOA"); await m.tape(b"4")
+        await m.attend(b"Sommaire : menu"); await m.tape(b"2"); await m.attend(b"Pas d'ecriture connue")
+        assert b"PAUL" not in m.tout and b"SEUL" not in m.tout
+
+    async def adn_plein(m): await m.tape(b"a")
+
+    async def adn_vide_seule(m):
+        """Supprimer l'unique fiche, puis annuler dans le même appel."""
+        await m.tape(b"S"); await m.attend(b"numero :"); await m.tape(b"1", ENVOI); await m.attend(b"Supprimer SEUL"); await m.tape(ENVOI)
+        await m.attend(b"Supprimee"); await m.tape(b"E"); await m.attend(b"Code :"); await m.tape(ENVOI); await m.attend(b"ecrite et verifiee")
+        await m.tape(SOMMAIRE); await m.attend(b"\x1fOA"); seule.set()
+        await m.tape(b"4"); await m.attend(b"Sommaire : menu"); await m.tape(b"2"); await m.attend(b"SEUL"); await m.attend(b"fin"); await m.tape(SOMMAIRE)
+        await m.attend(b"Remettre ce contenu"); await m.tape(ENVOI); await m.attend(b"Code :"); await m.tape(ENVOI)
+        await m.attend(b"remise comme avant")
+
+    async def adn_apres_seule(m): await seule.wait(); await adn_inconnue(m)
+
+    seule = asyncio.Event()
+    if len(sys.argv) > 3 and "autre" in sys.argv[3]: seule.set()
+    # fiche 7 : sans nom ; fiche 9 : numéro prolongé dans un autre fichier (EXT1), à ne pas perdre
+    brutes = {7: b"\xff" * 10 + bytes.fromhex("0380 2143") + b"\xff" * 10, 9: b"LONG      " + bytes.fromhex("0b80") + b"\x21" * 10 + b"\xff\x01"}
+    D = adn({1: ("PAUL", "0639980123"), 4: ("MARIE", "123")}, brutes=brutes)
+    DA = adn({1: ("PAUL", "0639980123"), 2: ("Zoe", "0912"), 4: ("MARIE", "123")}, brutes=brutes)
+    DS = adn({4: ("MARIE2", "1234")}, brutes=brutes)
+    PLEIN, SEUL = adn({r: (f"N{r}", "12") for r in range(1, 5)}, 4), adn({3: ("SEUL", "3615")}, 5)
 
     S = [("BETA (I)", "0261910001"), ("GAMMA2", "3615"), ("DELTA", "12"), ("EPSILON", "0199000002")]
     P = [("ALPHA", "801")] + [(n + "p", t) for n, t in A[1:]]
@@ -171,6 +240,14 @@ async def main():
         cas("panne puis remise en état", port, b, panne, None, P, contenu=P, code="0000", panne=1, n_codes=3),
         cas("autre carte : refus", port, b, change, b"a change", P[1:], contenu=P, code="0000", n_codes=0),
         cas("réponse en retard : pas de fausses touches", port, 0, retard, None, A, code="0000", essais=1, n_codes=0, traine=True),
+        cas_adn("6F3A : ajout", port, b, simple, b"ecrite et verifiee", DA, D, code="0000", n_codes=1),
+        cas_adn("6F3A : 0000 refusé puis bon code", port, b, autre, b"ecrite et verifiee", DA, D, code="4729", n_codes=2),
+        cas_adn("6F3A : suppression et modification", port, b, adn_supprime, b"ecrite et verifiee", DS, D, code="0000", n_codes=1),
+        cas_adn("6F3A : panne puis remise en état", port, b, adn_panne, None, D, D, code="0000", panne=1, n_codes=2),
+        cas_adn("6F3A : plein", port, 0, adn_plein, b"Plus de fiche libre", PLEIN, PLEIN, code="0000", n_codes=0),
+        cas_adn("6F3A : dernière fiche supprimée puis remise", port, 0, adn_vide_seule, None, SEUL, SEUL, code="0000", n_codes=2),
+        cas_adn("6F3A : carte vide d'un autre appelant", port, 0, adn_apres_seule, None, adn({}, 5), adn({}, 5), code="0000", n_codes=0, choix=None),
+        cas_adn("6F3A : carte sans ce fichier", port, 0, None, b"n'a pas de 2e repertoire", b"", b"", code="0000", n_codes=0),
         cas("abandon au code", port, 0, renonce, b"Rien n'a ete ecrit", A, code="0000", n_codes=0))
 
 if __name__ == "__main__":

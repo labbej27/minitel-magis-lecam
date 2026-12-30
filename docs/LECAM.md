@@ -329,6 +329,31 @@ Première écriture réussie le 30 décembre 2026 : une fiche de 14 octets à ce
 
 Le format des fiches est décrit dans [minitel-magis-repertoire](https://github.com/labbej27/minitel-magis-repertoire#format-dune-fiche-répertoire).
 
+### Écrire une fiche du second répertoire
+
+> Essayé sur la fausse carte seulement, pas encore sur une vraie.
+
+`6F3A` est un fichier à enregistrements : on écrit une fiche entière avec UPDATE RECORD (`DC`), P1 = numéro de la fiche, P2 = `04`. Le code doit avoir été présenté, comme ci-dessus. Ici, une fiche de 24 octets, « ESSAI », 811 :
+
+```
+50 90 00  50 07 A0
+51 09 01 04                                          fiche 1, mode absolu
+5F 0F 45 53 53 41 49 FF FF FF FF FF 03 80 18 F1 FF FF   16 premiers octets
+57 1F FF FF FF FF FF FF FF FF                        8 derniers
+0B DC 09 18 0F 90                                    OUTPUT : A0 DC 01 04 18
+19 45 09  17                                         SEND, STOP
+```
+
+| Octets | Contenu |
+|---|---|
+| 10 | nom, complété par `FF` |
+| 1 | longueur : TON et numéro |
+| 1 | TON, `80` ici |
+| 10 | numéro en BCD, chiffres inversés deux à deux, complété par `F` |
+| 2 | CCP et EXT1, `FF` si inutilisés |
+
+Une fiche vide ne contient que des `FF`. Si EXT1 ne vaut pas `FF`, la fin du numéro est dans un autre fichier : le service montre la fiche mais refuse de la modifier. SW vaut `94 xx` si la carte n'a pas ce fichier.
+
 ## 8. Les pièges rencontrés
 
 1. **Deux SEND donnent deux blocs** (IC `60` puis `61`), chacun avec son CRC. ✅ Un seul SEND de 32 octets au plus par programme simplifie tout.
@@ -344,7 +369,7 @@ Le format des fiches est décrit dans [minitel-magis-repertoire](https://github.
 - La saisie au clavier gérée par le lecteur (ENTER). Le code pourrait alors être tapé et présenté sans jamais passer par la ligne.
 - Le retournement du modem, qui ferait passer les réponses de 75 à 1200 bauds.
 - Les instructions `AE` et `A0` à `B7`.
-- Le second répertoire (`6F3A`) : la lecture est écrite, mais n'a pas encore abouti sur une vraie carte.
+- Le second répertoire (`6F3A`) : lecture et écriture fonctionnent sur la fausse carte, mais rien n'a encore abouti sur une vraie.
 
 ## Sources
 

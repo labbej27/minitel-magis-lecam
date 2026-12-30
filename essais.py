@@ -40,9 +40,10 @@ class Carte:
     fichiers = {0x3F00: b"", 0x7F10: b"", 0x6F11: DIR, 0x6F3A: ADN}
     pere = {0x3F00: None, 0x7F10: 0x3F00, 0x6F11: 0x7F10, 0x6F3A: 0x7F10}
 
-    def __init__(self, contenu=None, code=None, essais=3, panne=None):
+    def __init__(self, contenu=None, code=None, essais=3, panne=None, adn=None):
         """Sans code, tout ordre d'écriture arrête l'essai. panne : écritures réussies avant une erreur."""
-        self.fichiers = dict(self.fichiers) | ({0x6F11: contenu} if contenu else {})
+        self.fichiers = dict(self.fichiers) | ({0x6F11: contenu} if contenu else {}) | ({0x6F3A: adn} if adn else {})
+        if adn == b"": del self.fichiers[0x6F3A]
         self.code, self.essais, self.panne, self.presentations, self.ecritures = code, essais, panne, [], 0
         self.remise()
 
@@ -53,7 +54,7 @@ class Carte:
         if cla != 0xA0: return b"", 0x6E, 0
         if ins == 0xA4:
             f = int.from_bytes(data, "big")
-            if f != 0x3F00 and self.pere.get(f) != self.dossier: return b"", 0x94, 4
+            if f != 0x3F00 and self.pere.get(f) != self.dossier or f not in self.fichiers: return b"", 0x94, 4
             self.f = f
             if f < 0x6F00 or f >= 0x7F00: self.dossier = f
             if f == 0x3F00:
@@ -83,6 +84,14 @@ class Carte:
             if self.panne: self.panne -= 1
             assert self.f == 0x6F11 and o + n <= len(d)
             self.fichiers[self.f] = d[:o] + data + d[o + n:]; self.ecritures += 1
+            return b"", 0x90, 0
+        if ins == 0xDC and self.code:
+            if not self.ouverte: return b"", 0x98, 4
+            if self.panne == 0: return b"", 0x92, 0x40
+            if self.panne: self.panne -= 1
+            d = self.fichiers[self.f]
+            assert self.f == 0x6F3A and p2 == 4 and n == 24 and 1 <= p1 <= len(d) // 24
+            self.fichiers[self.f] = d[:(p1 - 1) * 24] + data + d[p1 * 24:]; self.ecritures += 1
             return b"", 0x90, 0
         raise SystemExit(f"ordre interdit {ins:02X}")
 
@@ -187,7 +196,7 @@ async def main():
     assert bon >= 396 and not faux
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8191
     rep = (b"MAMAN", b"0261910001", b"3615", b"20 fiche(s)", b"CONTACT 16", b"0261910016")
-    adn = (b"PAUL", b"0639980123", b"MARIE", b"\x54123" , b"2 fiche(s)")
+    adn = (b"PAUL", b"0639980123", b"MARIE", b"\x57123", b"2 fiche(s)")
     await asyncio.gather(
         seance(port, b"1", attendu=rep), seance(port, b"1", crc=False, attendu=rep), seance(port, b"1", bruit=0.03, attendu=rep),
         seance(port, b"2", attendu=adn), seance(port, b"2", bruit=0.03, attendu=adn),

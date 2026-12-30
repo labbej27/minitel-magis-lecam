@@ -1,6 +1,6 @@
 """Lecture et écriture des répertoires d'une carte Magis par des programmes chargés dans le LECAM.
 
-Le code n'est présenté que par Carte.ecrit_image, une fois par appel, et jamais au dernier essai.
+Le code n'est présenté que par Carte.ecrit_image et Carte.ecrit_adn, une fois par appel, et jamais au dernier essai.
 Format des fichiers : https://github.com/labbej27/minitel-magis-repertoire
 Codes des instructions : relevés dans la ROM du Magis (table 0x5CC9).
 """
@@ -9,7 +9,7 @@ from lecam import STOP
 
 MF, DF, REPERTOIRE, ADN = 0x3F00, 0x7F10, 0x6F11, 0x6F3A
 SELECT, GET_RESPONSE, READ_BINARY, READ_RECORD = 0xA4, 0xC0, 0xB0, 0xB2
-VERIFY, UPDATE_BINARY = 0x20, 0xD6
+VERIFY, UPDATE_BINARY, UPDATE_RECORD = 0x20, 0xD6, 0xDC
 MORCEAU = 26            # 6 octets d'en-tête + 26 = 32, le maximum d'un SEND
 ENTETE = 6              # R09-R0E : adresse, longueur, ME1, ME2, MDC
 
@@ -60,23 +60,27 @@ def prog_code(code):
             + bytes((0x0B, VERIFY, 0x09, 8, 0x0F, 0x90)) + ldr(0x0F, b"\xff" * 8) + send(0x09, ENTETE) + STOP)
 
 
-def prog_ecriture(adresse, data):
+def prog_ecriture(adresse, data, ins=UPDATE_BINARY):
+    """adresse : P1 P2, donc le décalage, ou (numéro de fiche, 04) pour UPDATE RECORD."""
     assert 1 <= len(data) <= MORCEAU                        # 29 au plus par ordre entrant (STUCAM p. 121)
     p = DEPART + ldr(0x09, adresse.to_bytes(2, "big"))
     for i in range(0, len(data), 16):
         p += ldr(0x0F + i, data[i:i + 16])
-    return p + bytes((0x0B, UPDATE_BINARY, 0x09, len(data), 0x0F, 0x90)) + send(0x09, ENTETE) + STOP
+    return p + bytes((0x0B, ins, 0x09, len(data), 0x0F, 0x90)) + send(0x09, ENTETE) + STOP
 
 
 def prog_fiche(premiere, derniere, n):
-    """Lit la première fiche non vide à partir de `premiere` (fichier à enregistrements)."""
+    """Lit la première fiche non vide à partir de `premiere` (fichier à enregistrements).
+
+    Vide : ni nom (premier octet FF) ni numéro (octet de longueur FF)."""
     assert 1 <= premiere <= derniere < 255
     lire = bytes((0x0A, READ_RECORD, 0x09, n, 0x90))
     plein = _envoi(n)
     suivante = b"\x88\x09\x01"                              # ADD immédiat : R09 + 1
-    erreur = si(0xB0, 12 + len(plein) + len(suivante) + 6, 0x0C, 0x90)
-    vide = si(0x90, 6 + len(plein), 0x0F, 0xFF)
-    corps = lire + erreur + vide + plein + suivante
+    nomme = si(0xB0, 12, 0x0F, 0xFF)                        # vers `plein`
+    vide = si(0x90, 6 + len(plein), 0x0F + n - 14, 0xFF)    # vers `suivante`
+    erreur = si(0xB0, 18 + len(plein) + len(suivante) + 6, 0x0C, 0x90)
+    corps = lire + erreur + nomme + vide + plein + suivante
     return (DEPART + ldr(0x09, bytes((premiere, 4))) + corps + si(0xB0, -len(corps), 0x09, derniere + 1)
             + send(0x09, ENTETE) + STOP)
 
@@ -123,6 +127,8 @@ class Carte:
                 break
         if mdc:
             raise Refus(f"Carte muette ou absente (MDC {mdc:02X}).")
+        if me1 == 0x94 and fichiers[-1] == ADN:
+            raise Refus("Cette carte n'a pas de 2e repertoire.")
         if me1 != 0x9F:
             raise Refus(f"Fichier {fichiers[-1]:04X} refuse : {me1:02X} {me2:02X}.")
         return me2
@@ -180,10 +186,10 @@ class Carte:
             raise CodeRefuse(await self.essais_restants())
         raise Refus(f"Code non verifie : {me1:02X} {me2:02X} (MDC {mdc:02X}).")
 
-    async def _ecrit(self, adresse, data):
+    async def _ecrit(self, adresse, data, ins=UPDATE_BINARY):
         for essai in range(3):                  # réécrire les mêmes octets est sans danger
             try:
-                _, me1, me2, mdc, _ = await self.ordre(prog_ecriture(adresse, data), f"écriture {adresse}", adresse)
+                _, me1, me2, mdc, _ = await self.ordre(prog_ecriture(adresse, data, ins), f"écriture {adresse:04x}", adresse)
                 break
             except Refus:
                 if essai == 2:
@@ -199,16 +205,20 @@ class Carte:
         """Le bloc de MORCEAU octets qui commence en i, toujours en entier."""
         return await self.lit(READ_BINARY, i, min(MORCEAU, taille - i), f"relecture {i}", tout=True)
 
-    async def ecrit_image(self, avant, connus, cible, code, d_office=False, pret=None):
-        """Fait passer 6F11 de `avant` à `cible` (images entières ; `connus` octets de `avant` ont
-        été réellement lus, le reste est supposé FF). d_office : code 0000 non tapé.
-        pret() est appelé une fois le code accepté, juste avant la première écriture."""
+    async def _autorise(self, d_office):
+        """Refuse de continuer si le code à présenter pourrait être le dernier."""
         self._dit("Verification de la carte...")
         reste = await self.essais_restants()
         if reste < 2:
             raise Refus(f"Reste {reste} essai de code : j'arrete.")
         if reste < 3 and d_office:
             raise CodeADemander("Il ne reste que 2 essais de code.")
+
+    async def ecrit_image(self, avant, connus, cible, code, d_office=False, pret=None):
+        """Fait passer 6F11 de `avant` à `cible` (images entières ; `connus` octets de `avant` ont
+        été réellement lus, le reste est supposé FF). d_office : code 0000 non tapé.
+        pret() est appelé une fois le code accepté, juste avant la première écriture."""
+        await self._autorise(d_office)
         taille = await self.ouvre_repertoire()
         if not taille == len(avant) == len(cible):
             raise Refus("Ce n'est plus la meme carte.")
@@ -239,26 +249,69 @@ class Carte:
         except Refus as e:
             raise Interrompue(str(e)) from None
 
-    async def adn(self):
-        """(liste de (numéro de fiche, octets), nombre de fiches, longueur)."""
+    async def ouvre_adn(self):
+        """Sélectionne 6F3A et rend (nombre de fiches, longueur d'une fiche)."""
         infos = await self._infos(ADN)
         n = infos[14] if len(infos) > 14 else 0
         if not 14 < n <= MORCEAU:
             raise Refus(f"Fiches de {n} octets non gerees.")
-        nombre, fiches, i = min(int.from_bytes(infos[2:4], "big") // n, 254), [], 1
+        return min(int.from_bytes(infos[2:4], "big") // n, 254), n
+
+    async def adn(self):
+        """(image du fichier, longueur d'une fiche)."""
+        nombre, n = await self.ouvre_adn()
+        image, i = bytearray(b"\xff" * nombre * n), 1
         while i <= nombre:
-            if self.avance:
-                self.avance(f"Lecture : fiche {i} sur {nombre}")
+            self._dit(f"Lecture : fiche {i} sur {nombre}")
             ad, me1, me2, mdc, d = await self.ordre(prog_fiche(i, nombre, n), f"fiche {i}")
             if mdc or (me1, me2) != (0x90, 0):
                 raise Refus(f"Fiche {ad[0]} refusee : {me1:02X} {me2:02X} (MDC {mdc:02X}).")
-            if ad[1] != 4 or not i <= ad[0] <= nombre + 1 or len(d) not in (0, n):
+            if ad[1] != 4 or not i <= ad[0] <= nombre + 1 or len(d) not in (0, n) or d and ad[0] > nombre:
                 raise Refus("Reponse incoherente du lecteur.")
             if not d:
+                if ad[0] != nombre + 1:
+                    raise Refus("Reponse incoherente du lecteur.")
                 break
-            fiches.append((ad[0], d))
+            image[(ad[0] - 1) * n:ad[0] * n] = d
             i = ad[0] + 1
-        return fiches, nombre, n
+        return bytes(image), n
+
+    async def relit_fiche(self, rang, n):
+        return await self.lit(READ_RECORD, rang << 8 | 4, n, f"relecture fiche {rang}", tout=True)
+
+    async def ecrit_adn(self, avant, cible, n, code, d_office=False, pret=None):
+        """Comme ecrit_image, pour 6F3A : seules les fiches qui changent sont écrites et relues."""
+        await self._autorise(d_office)
+        if await self.ouvre_adn() != (len(avant) // n, n) or len(avant) != len(cible):
+            raise Refus("Ce n'est plus la meme carte.")
+        a, c = tranches(avant, n), tranches(cible, n)
+        changees = [r for r in a if a[r] != c[r]]
+        # Même carte ? Les fiches à changer, et la première qui ne change pas.
+        temoin = [r for r in a if a[r] == c[r] and fin_utile(a[r])][:1]
+        for r in sorted(changees + temoin):
+            if await self.relit_fiche(r, n) != a[r]:
+                raise Refus("La carte a change : relisez-la.")
+        self._dit("Presentation du code...")
+        await self._presente(code)
+        if pret:
+            pret()
+        try:
+            for i, r in enumerate(changees, 1):
+                self._dit(f"Ecriture : fiche {i} sur {len(changees)}")
+                await self._ecrit(r << 8 | 4, c[r], UPDATE_RECORD)
+            for i, r in enumerate(changees, 1):
+                self._dit(f"Relecture : fiche {i} sur {len(changees)}")
+                if await self.relit_fiche(r, n) != c[r]:
+                    await self._ecrit(r << 8 | 4, c[r], UPDATE_RECORD)
+                    if await self.relit_fiche(r, n) != c[r]:
+                        raise Refus(f"Fiche {r} differente.")
+        except Refus as e:
+            raise Interrompue(str(e)) from None
+
+
+def tranches(image, n):
+    """{numéro de fiche: octets} d'un fichier à enregistrements."""
+    return {i // n + 1: image[i:i + n] for i in range(0, len(image), n)}
 
 
 def differences(avant, apres):
@@ -329,7 +382,28 @@ def decode_repertoire(data):
     return [tuple(f) for f in fiches]
 
 
-def decode_adn(d):
-    nom, n = d[:-14].rstrip(b"\xff").rstrip().decode("latin1"), d[-14]
-    numero = "" if n in (0, 0xFF) else "".join(f"{b & 15:X}{b >> 4:X}" for b in d[-12:][:min(n - 1, 10)])
-    return nom, numero.split("F")[0], ""
+class FicheAdn:
+    """Fiche de 6F3A : nom, longueur, TON, numéro en quartets inversés (10 octets), CCP, EXT1."""
+
+    def __init__(self, rang, brut):
+        self.rang, self.brut = rang, brut
+        long = brut[-14]
+        self.nom = brut[:-14].rstrip(b"\xff").rstrip().decode("latin1")
+        chiffres = "".join(f"{b & 15:X}{b >> 4:X}" for b in brut[-12:-2][:min(max(long - 1, 0), 10)])
+        self.numero = "" if long in (0, 0xFF) else chiffres.split("F")[0]
+        # EXT1 : la suite du numéro est dans un autre fichier.
+        self.modifiable = brut[-1] == 0xFF and (long <= 11 or long == 0xFF)
+        self.lisible = 1 < long <= 11 or long == 0xFF
+
+    @classmethod
+    def neuve(cls, rang, nom, numero, n, ancienne=None):
+        """TON 80 comme sur les fiches relevées, ou celui de l'ancienne fiche."""
+        b = bytes.fromhex(numero + "F" * (len(numero) % 2))
+        ton = ancienne.brut[-13] if ancienne and ancienne.brut[-14] not in (0, 0xFF) else 0x80
+        fin = ancienne.brut[-2:] if ancienne else b"\xff\xff"
+        return cls(rang, nom.encode("ascii").ljust(n - 14, b"\xff") + bytes((len(b) + 1, ton))
+                   + bytes(x >> 4 | x << 4 & 0xF0 for x in b).ljust(10, b"\xff") + fin)
+
+
+def fiches_adn(image, n):
+    return [FicheAdn(r, d) for r, d in tranches(image, n).items() if fin_utile(d)]

@@ -6,9 +6,9 @@ C'est le mécanisme prévu à l'époque pour le LECAM, le lecteur de cartes de F
 
 **Première écriture réussie sur une vraie carte le 30 décembre 2026.**
 
-![Menu du service : lire et modifier le répertoire, lire le second répertoire, essai du lecteur, annuler la dernière écriture](docs/menu.png)
+![Menu du service : répertoire, second répertoire, essai du lecteur, annulation de la dernière écriture](docs/menu.png)
 
-*Le menu du service, vu dans un émulateur Minitel.*
+*Le menu du service, vu dans un émulateur Minitel. Depuis cette capture, le choix 2 permet aussi de modifier.*
 
 > Pour les trames, les consignes et les codes des instructions, voir **[docs/LECAM.md](docs/LECAM.md)**.
 
@@ -23,6 +23,7 @@ Pour faire la même chose depuis un ordinateur avec un lecteur PC/SC, voir [mini
 | Modifier ou supprimer une fiche | oui | pas encore essayé |
 | Annuler la dernière écriture | oui | pas encore essayé |
 | Lire le second répertoire (`6F3A`) | oui | pas encore abouti |
+| Ajouter, modifier ou supprimer une fiche du second répertoire | oui | pas encore essayé |
 | Magis Club, LECAM externe | non | pas encore essayé |
 
 Une lecture de 10 fiches prend environ 2 min 30, un ajout 3 min 40 avec les vérifications : le Minitel n'émet qu'à 75 bauds.
@@ -32,7 +33,7 @@ Une lecture de 10 fiches prend environ 2 min 30, un ajout 3 min 40 avec les vér
 - **Trois codes faux bloquent la carte.** Le service lit d'abord le nombre d'essais restants et n'utilise jamais le dernier.
 - Il propose `0000`, le code des cartes neuves. Si ce code est refusé, il le dit et laisse taper le bon.
 - **Le code passe en clair** par la ligne téléphonique et par la passerelle. Il reste affiché pendant la saisie, car la ligne peut abîmer une touche et un chiffre faux coûterait un essai. Il est masqué dans le journal du serveur.
-- Avant d'écrire, le service vérifie que la carte n'a pas changé et enregistre une copie. Ensuite, il relit tout le répertoire et le compare.
+- Avant d'écrire, le service vérifie que la carte n'a pas changé et enregistre une copie. Ensuite, il relit et compare : tout le répertoire personnel, ou les fiches modifiées du second.
 - N'utilisez que vos propres cartes. Le logiciel est fourni sans garantie.
 
 Les copies de cartes et `journal.log` contiennent les répertoires lus : ce sont des données personnelles, à ne pas publier.
@@ -91,11 +92,13 @@ ssh -N -R 127.0.0.1:8191:127.0.0.1:8191 utilisateur@serveur-minipavi
 | Menu | |
 |---|---|
 | **1** | lire et modifier le répertoire |
-| **2** | lire le second répertoire |
+| **2** | lire et modifier le second répertoire |
 | **3** | essai du lecteur : il affiche BONJOUR |
-| **4** | remettre la carte comme avant la dernière écriture |
+| **4** | remettre le répertoire choisi comme avant sa dernière écriture |
 
-Dans le répertoire : **A** ajouter, **M** modifier, **S** supprimer, **E** écrire sur la carte. Rien n'est écrit avant **E** et la présentation du code.
+Dans un répertoire : **A** ajouter, **M** modifier, **S** supprimer, **E** écrire sur la carte. Rien n'est écrit avant **E** et la présentation du code.
+
+Le second répertoire a ses propres limites : 10 caractères par nom, et un nombre de fiches fixé par la carte. Toutes les cartes n'ont pas ce fichier ; le service le signale.
 
 En cas de souci, `journal.log` contient tous les octets échangés, sauf le code.
 

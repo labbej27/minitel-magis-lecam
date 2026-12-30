@@ -88,6 +88,9 @@ async def demande_code(ligne, message, defaut):
 
 
 class Editeur:
+    """Répertoire 6F11. EditeurAdn, plus bas, traite 6F3A."""
+    titre, nom_max = "REPERTOIRE", NOM_MAX
+
     def __init__(self, ligne, data, taille, ecrire):
         """data : octets lus ; ecrire(avant, connus, cible) écrit sur la carte et rend un bilan."""
         self.ligne, self.taille, self.ecrire = ligne, taille, ecrire
@@ -101,6 +104,12 @@ class Editeur:
     def image(self):
         return b"".join(f.brut for f in self.fiches).ljust(self.taille, b"\xff")
 
+    def place(self):
+        return f"{self.taille - sum(len(f.brut) for f in self.fiches)} octets libres"
+
+    def cree(self, nom, numero, f):
+        return carte.Fiche(nom, numero, *((f.attribut, f.suite) if f else ()))
+
     @property
     def modifie(self):
         return self.modifiable and self.image() != self.avant
@@ -108,10 +117,9 @@ class Editeur:
     def ecran(self):
         pages = max(1, -(-len(self.fiches) // PAR_PAGE))
         self.page = min(max(self.page, 0), pages - 1)
-        libres = self.taille - sum(len(f.brut) for f in self.fiches)
-        p = b"\x0c" + en(1, 1, f"REPERTOIRE : {len(self.fiches)} fiche(s)   {self.page + 1}/{pages}")
+        p = b"\x0c" + en(1, 1, f"{self.titre} : {len(self.fiches)} fiche(s)   {self.page + 1}/{pages}")
         if self.modifiable:
-            p += en(2, 1, f"{libres} octets libres" + ("   NON ENREGISTRE" if self.modifie else ""))
+            p += en(2, 1, self.place() + ("   NON ENREGISTRE" if self.modifie else ""))
         debut = self.page * PAR_PAGE
         for i, f in enumerate(self.fiches[debut:debut + PAR_PAGE]):
             p += en(4 + i, 1, f"{debut + i + 1:2} {f.nom[:NOM_MAX]}") + en(4 + i, 23, f.numero[:18])
@@ -146,13 +154,13 @@ class Editeur:
 
     async def _edite(self, f=None):
         """Saisit une fiche ; None si abandon ou refus."""
-        nom = await saisie(self.ligne, 20, "Nom    :", NOM_MAX, ECRITURE_NOM, f.nom if f else "")
+        nom = await saisie(self.ligne, 20, "Nom    :", self.nom_max, ECRITURE_NOM, f.nom if f else "")
         if nom is None or not nom.strip():
             return None
         numero = await saisie(self.ligne, 21, "Numero :", NUMERO_MAX, CHIFFRES, f.numero if f else "")
         if not numero:
             return None
-        return carte.Fiche(nom.strip(), numero, *((f.attribut, f.suite) if f else ()))
+        return self.cree(nom.strip(), numero, f)
 
     async def _choisit(self, titre):
         n = await saisie(self.ligne, 19, titre, 3, CHIFFRES)
@@ -170,13 +178,14 @@ class Editeur:
     async def ajoute(self):
         if f := await self._edite():
             self._remplace(self.fiches + [f], "Ajoutee. Tapez E pour ecrire.")
-            self.page = len(self.fiches)
+            self.page = len(self.fiches) // PAR_PAGE
 
     async def modifier(self):
         i = await self._choisit("Modifier la fiche numero :")
         if i is None:
             return
-        if not all(" " <= c <= "~" for c in self.fiches[i].nom) or len(self.fiches[i].nom) > NOM_MAX \
+        if not all(" " <= c <= "~" for c in self.fiches[i].nom) or len(self.fiches[i].nom) > self.nom_max \
+                or not getattr(self.fiches[i], "modifiable", True) \
                 or not self.fiches[i].numero.isdigit() and self.fiches[i].numero or len(self.fiches[i].numero) > NUMERO_MAX:
             self.message = "Fiche non modifiable ici."
         elif f := await self._edite(self.fiches[i]):
@@ -205,3 +214,38 @@ class Editeur:
         except carte.Refus as e:
             self.ligne.note(f"   {e}")
             self.message = str(e)
+
+
+class EditeurAdn(Editeur):
+    """Second répertoire : des fiches de longueur fixe, chacune à son rang."""
+    titre = "2e REPERTOIRE"
+
+    def __init__(self, ligne, image, n, ecrire):
+        self.ligne, self.taille, self.ecrire, self.n = ligne, len(image), ecrire, n
+        self.avant, self.connus, self.nom_max = image, len(image), n - 14
+        self.fiches, self.modifiable = carte.fiches_adn(image, n), True
+        self.page, self.message = 0, ""
+
+    def image(self):
+        image = bytearray(b"\xff" * self.taille)
+        for f in self.fiches:
+            image[(f.rang - 1) * self.n:f.rang * self.n] = f.brut
+        return bytes(image)
+
+    def place(self):
+        return f"{self.taille // self.n - len(self.fiches)} fiches libres"
+
+    def cree(self, nom, numero, f):
+        pris = {x.rang for x in self.fiches}
+        rang = f.rang if f else next(r for r in range(1, self.taille // self.n + 1) if r not in pris)
+        return carte.FicheAdn.neuve(rang, nom, numero, self.n, f)
+
+    def _remplace(self, fiches, message):
+        self.fiches, self.message = sorted(fiches, key=lambda f: f.rang), message
+
+    async def ajoute(self):
+        if len(self.fiches) >= self.taille // self.n:
+            self.message = "Plus de fiche libre."
+        elif f := await self._edite():
+            self._remplace(self.fiches + [f], "Ajoutee. Tapez E pour ecrire.")
+            self.page = self.fiches.index(f) // PAR_PAGE
