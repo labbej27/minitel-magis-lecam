@@ -14,6 +14,14 @@ C'est le mécanisme prévu à l'époque pour le LECAM, le lecteur de cartes de F
 
 Pour faire la même chose depuis un ordinateur avec un lecteur PC/SC, voir [minitel-magis-repertoire](https://github.com/labbej27/minitel-magis-repertoire).
 
+## L'ancêtre : le 3614 MAGIS
+
+Au dos de la carte Magis, France Télécom avait imprimé : « Pour modifier le répertoire de la carte, taper **3614 MAGIS** ». La carte Magis Club renvoyait au **3623 MAGIS**. Ce projet redonne au Magis cette fonction, avec ses propres programmes : je n'ai trouvé ni page ni description technique du service d'origine. Si vous en avez une trace, elle m'intéresse.
+
+<img src="docs/cartes-magis.jpg" width="380" alt="Dos des cartes Magis et Magis Club, qui invitent à taper 3614 MAGIS et 3623 MAGIS pour modifier le répertoire">
+
+*Photo : [Minitel Research Lab, USA](https://minitel.us/peripherals/3623-magis-club-access-control-card-blue), licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr).*
+
 ## Où ça en est
 
 | Fonction | Fausse carte | Vraie carte, sur un Magis |
@@ -146,4 +154,4 @@ Ils simulent aussi une ligne bruitée, des codes faux et une écriture interromp
 - Le [forum du Musée du Minitel](https://forum.museeminitel.fr/t/les-mysteres-du-lecam-du-magis-club/1918), et ceux qui ont numérisé la STUCAM, le manuel CPLECAM et la ROM.
 - **ludosevilla**, pour [MiniPavi](https://github.com/ludosevilla/minipavi).
 
-Code écrit avec l'aide de Claude. Licence MIT.
+Code écrit avec l'aide de Claude. Licence MIT, sauf la photo des cartes (CC BY 4.0, Minitel Research Lab, USA).
