@@ -46,6 +46,9 @@ int v23_ecrit(v23_t *c, const uint8_t *d, int n)
 /* Caracteres pas encore commences ; celui en cours n'est pas compte */
 int v23_reste(const v23_t *c) { return (c->fin - c->debut + FILE_) % FILE_; }
 
+/* Oublie ce qui reste a emettre ; le caractere en cours se termine */
+void v23_vide(v23_t *c) { c->debut = c->fin; }
+
 void v23_son(v23_t *c, int16_t *a, int n)
 {
     for (int i = 0; i < n; i++) {

@@ -44,7 +44,7 @@ awk -v appel="$APPEL" -v inclut="$INCLUT" '
 # --- Modem
 gcc -O2 -shared -fPIC -o "$TMP/libv23.so" v23.c -lm || arret "la compilation a échoué"
 install -d -m 755 $PROG $PROG/voix
-install -m 644 modem.py pont.py liaison.py v23.py v23.c $PROG/
+install -m 644 modem.py pont.py pce.py liaison.py v23.py v23.c $PROG/
 install -m 755 "$TMP/libv23.so" $PROG/
 install -m 644 voix/*.wav $PROG/voix/
 install -m 644 $UNITE /etc/systemd/system/$UNITE

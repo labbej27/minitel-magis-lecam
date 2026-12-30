@@ -8,6 +8,7 @@ import math
 import os
 import struct
 
+import pce
 import v23
 
 MS = 8
@@ -44,7 +45,7 @@ class Filtre:
 class Pont:
     """tic(pcm) -> pcm, à chaque trame de 20 ms. lit() : octets pour le service ; ecrit(d) : octets pour le Minitel."""
 
-    def __init__(self, note=print, retourne=True, dbm=-14.0, long_=330):
+    def __init__(self, note=print, retourne=True, dbm=-22.0, long_=330, correction=True):
         self.m, self.note, self.permis, self.long_ = v23.Modem(dbm), note, retourne, long_
         self.t = 0                                # échantillons depuis le décroché
         self.etat, self.depuis = "accueil", 0
@@ -57,6 +58,11 @@ class Pont:
         self.delai = None                         # aller-retour mesuré au premier retournement (ms)
         self.queue, self.faits, self.rates, self.octets75, self.octets1200 = b"", 0, 0, 0, 0
         self.fin_bloc = False
+        self.pce, self.corrige = pce.Emetteur(), False       # corrige : le Minitel a mis en route la correction d'erreurs
+        self.demandes = 5 if correction else 0               # ordres de mise en route qu'on peut encore envoyer
+        self.attend_pce, self.accord = None, b""             # instant du dernier ordre sans réponse
+        self.nack = self.dle = False
+        self.repos, self.nuls = 0, 0                         # silence depuis le dernier bloc
 
     def ferme(self):
         self.m.ferme()
@@ -121,15 +127,11 @@ class Pont:
         if present and bas > haut:
             self.base75 += (bas - self.base75) / 50
         self._octets(self.m.recoit(pcm))
-        if self.file and not self.arme:
-            n = self.m.ecrit(self.file[:4000])
-            self.queue = (self.queue + bytes(self.file[:n]))[-8:]; del self.file[:n]
-            if self.deja and (self.queue.endswith(FIN_BLOC) or self.queue[-5:-2] == REDEMANDE and self.queue[-1:] == b"\r"):
-                self.arme, self.absent = -1, 0    # le lecteur va retourner le modem de lui-même
-        vide = not self.m.reste()
+        self._emet()
+        vide = not self.m.reste() and not self.pce.en_attente
         if self.arme == -1 and vide:
             self.arme = self.t
-            if self.delai > self.long_:           # ligne trop lente pour attendre de le voir : on prend les devants
+            if self.delai > self.long_ and not self.corrige:     # ligne trop lente pour attendre de le voir : on prend les devants
                 self.passe("vide")
         elif self.arme > 0:
             self.absent = 0 if present else self.absent + 20
@@ -145,6 +147,7 @@ class Pont:
         present = bas > .35 * self.base75
         if present:
             self._octets(self.m.recoit(pcm))
+            self._emet()
         self.absent = 0 if present else self.absent + 20
         if self.absent >= 60:
             return self._bascule()
@@ -154,12 +157,15 @@ class Pont:
                 self.passe("standard")
             else:
                 self.essais += 1; self.note(f"le Minitel ne se retourne pas : ordre envoyé {self.essais} fois")
-                self.m.ecrit(RET1); self.depuis = self.t
+                self._ordre(); self.depuis = self.t
         return self.m.son(TRAME)
 
     def _vide(self, pcm, bas, haut):
         """Le dernier caractère finit de partir, puis on se retourne."""
         self._octets(self.m.recoit(pcm))
+        if self.pce.en_attente:                   # un bloc est redemandé : trop tôt
+            self.arme = -1; self.passe("standard")
+            return self.m.son(TRAME)
         if self.m.reste() or self.ms() < 40:
             if self.m.reste():
                 self.depuis = self.t
@@ -168,6 +174,7 @@ class Pont:
 
     def _bascule(self):
         self.arme, self.sep, self.fin_bloc = 0, False, False
+        self.pce.debut(); self.m.vide(); self.nack = self.dle = False      # le Minitel repartira du bloc 0
         self.m.regle(0); self.filtre = Filtre(); self.passe("vers_retourne")
         return self.m.son(TRAME)
 
@@ -211,6 +218,88 @@ class Pont:
             self.passe("standard"); self.perdu = 0
         return self.m.son(TRAME)
 
+    # --- émission à 1200 bauds
+    def _emet(self):
+        """Garde peu d'avance dans le modem : une répétition doit pouvoir passer devant."""
+        if self.etat == "standard" and self.attend_pce is None and self.demandes and not self.corrige:
+            self.demandes -= 1; self.attend_pce = self.t; self.m.ecrit(pce.MARCHE)
+        elif self.attend_pce is not None and self.t - self.attend_pce > 1400 * MS:
+            self.attend_pce = None
+            if not self.demandes:
+                self.note("le Minitel n'a pas mis en route la correction d'erreurs : on continue sans elle")
+        if self.attend_pce is not None:
+            return
+        while self.m.reste() <= 3:
+            if self.pce.en_attente:
+                self.m.ecrit(self.pce.donne()); self.repos = self.nuls = 0
+            elif self.file and not self.arme and self.etat == "standard":
+                # une consigne du lecteur termine toujours un bloc
+                n = next((i for i in range(4, len(self.file) + 1) if self._attend_reponse(self.file[:i])), len(self.file))
+                texte = self.file[:n]
+                if self.corrige:
+                    b, pris = pce.bloc(texte); self.pce.ajoute(b)
+                else:
+                    pris = bytes(texte[:15]); self.m.ecrit(pris)
+                del self.file[:len(pris)]
+                self.queue = (self.queue + pris)[-8:]
+                if self.deja and self._attend_reponse(self.queue):
+                    self.arme, self.absent = -1, 0    # le lecteur va retourner le modem de lui-même
+            else:
+                break
+        if self.corrige and not self.m.reste():
+            # Un NUL après 134 ms de silence : si un caractère s'est perdu, il finit le dernier bloc.
+            self.repos += 20
+            if self.repos >= 134 and self.nuls < 40:
+                self.m.ecrit(b"\0"); self.repos = 0; self.nuls += 1
+
+    @staticmethod
+    def _attend_reponse(d):
+        return d.endswith(FIN_BLOC) or d[-5:-2] == REDEMANDE and d.endswith(b"\r")
+
+    def _ordre(self):
+        """PRO1 RET1, dans un bloc à lui seul si la correction d'erreurs est en route."""
+        if self.corrige:
+            self.pce.ajoute(pce.bloc(bytearray(RET1))[0])
+        else:
+            self.m.ecrit(RET1)
+
+    def _controle(self, c):
+        """Octet reçu à 75 bauds, avec sa parité. Vrai s'il ne concerne que la correction d'erreurs."""
+        o = c & 127
+        if self.attend_pce is not None:
+            if len(self.accord) == 3:             # octet d'état : le bit 2 dit si elle est en route
+                self.accord = b""
+                if o & 4:
+                    self._corrige()
+                return True
+            self.accord = self.accord + bytes((o,)) if pce.ACCORD.startswith(self.accord + bytes((o,))) else b""
+            if self.nack:
+                self.nack = False
+                if o == 0x40:                     # l'accord s'est perdu, mais le Minitel attend le bloc 0
+                    self._corrige(); self.pce.synchro = True
+                return True
+            self.nack = c == v23.pair(pce.NACK)
+            return bool(self.accord) or self.nack
+        if not self.corrige:
+            return False
+        if self.nack:
+            self.nack = False
+            self.pce.redemande(o if c == v23.pair(o) else 0, self.coupe)
+            return True
+        if self.dle:
+            self.dle = False
+            return False
+        if c == v23.pair(pce.NACK):
+            self.nack, self.coupe = True, self.m.reste() > 0
+            self.m.vide()
+            return True
+        self.dle = c == v23.pair(pce.DLE)
+        return self.dle
+
+    def _corrige(self):
+        self.corrige, self.attend_pce = True, None
+        self.note("correction d'erreurs en route")
+
     # --- octets
     def _octets(self, d, rapide=False):
         """Range les octets reçus sans les SEP du retournement. Vrai si la bascule attendue est signalée."""
@@ -218,6 +307,8 @@ class Pont:
         if rapide: self.octets1200 += len(d)
         else: self.octets75 += len(d)
         for c in d:
+            if not rapide and self._controle(c):
+                continue
             c &= 127
             if rapide and not self.acquitte and not (self.sep and c == FAIT):
                 # Encore l'écho de notre message : on attend 13 51, ou un bloc du lecteur (1F 3C 5x ou 7x).
@@ -232,7 +323,7 @@ class Pont:
                 if c == DEMANDE:
                     self.note("le lecteur demande à passer à 1200 bauds" + ("" if self.permis else " (refusé)"))
                     if self.permis and self.etat == "standard":
-                        self.m.ecrit(RET1); self.essais = 1; self.passe("attend_retourne")
+                        self.essais = 1; self.passe("attend_retourne"); self._ordre()
                     elif not self.permis:
                         self.recus += b"\x13\x4c"
                 elif c == INVERSE:

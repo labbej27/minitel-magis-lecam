@@ -4,7 +4,7 @@ import os
 
 L = ctypes.CDLL(os.environ.get("LIBV23") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "libv23.so"))
 P, I, F, B = ctypes.c_void_p, ctypes.c_int, ctypes.c_float, ctypes.c_char_p
-for nom, ret, args in (("cree", P, []), ("libere", None, [P]), ("regle", None, [P, I, F]), ("ecrit", I, [P, B, I]), ("reste", I, [P]),
+for nom, ret, args in (("cree", P, []), ("libere", None, [P]), ("regle", None, [P, I, F]), ("ecrit", I, [P, B, I]), ("reste", I, [P]), ("vide", None, [P]),
                        ("son", None, [P, P, I]), ("recoit", I, [P, B, I]), ("octets", P, [P]), ("niveaux", None, [B, I, P, I, P])):
     f = getattr(L, "v23_" + nom)
     f.restype, f.argtypes = ret, args
@@ -17,7 +17,7 @@ def pair(c):
 
 
 class Modem:
-    def __init__(self, dbm=-14.0):
+    def __init__(self, dbm=-22.0):
         self.c, self.dbm = L.v23_cree(), dbm
 
     def ferme(self):
@@ -35,6 +35,9 @@ class Modem:
 
     def reste(self):
         return L.v23_reste(self.c)
+
+    def vide(self):
+        L.v23_vide(self.c)
 
     def recoit(self, pcm):
         n = L.v23_recoit(self.c, pcm, len(pcm) // 2)

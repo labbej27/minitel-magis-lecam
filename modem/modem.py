@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Modem du service LECAM : Asterisk lui passe un appel par AudioSocket, il le relie à ../serveur.py.
 
-  modem.py [--port 8192] [--service 8191] [--sans-retournement] [--sons DOSSIER]
+  modem.py [--port 8192] [--service 8191] [--sans-retournement] [--sans-correction] [--sons DOSSIER]
 """
 import argparse
 import asyncio
@@ -27,8 +27,9 @@ class Appel:
         self.r, self.w, self.o = r, w, options
         self.debut, self.numero = time.monotonic(), numero
         self.file, self.reste, self.coupe = collections.deque(), b"", False
-        self.manque = self.saute = 0
-        self.p = Pont(note=self.dit, retourne=not options.sans_retournement, dbm=options.niveau)
+        self.manque = self.saute = self.retard = 0
+        self.p = Pont(note=self.dit, retourne=not options.sans_retournement, dbm=options.niveau,
+                      correction=not options.sans_correction)
         self.sons = None
         if options.sons:
             nom = os.path.join(options.sons, time.strftime("%Y%m%d-%H%M%S-") + str(numero))
@@ -75,6 +76,7 @@ class Appel:
                 self.sons[0].write(recu)
                 self.sons[1].write(emis)
             t += .02
+            self.retard = max(self.retard, time.monotonic() - t)
             await asyncio.sleep(max(0, t - time.monotonic()))
         if self.coupe:
             self.dit("l'appelant a raccroché")
@@ -97,7 +99,7 @@ class Appel:
             for f in self.sons or ():
                 f.close()
             self.dit(f"fin | retournements {p.faits}, ratés {p.rates} | octets à 75 bauds {p.octets75}, à 1200 {p.octets1200}"
-                     f" | trames manquantes {self.manque}, sautées {self.saute}" + (f" | délai {p.delai:.0f} ms" if p.delai else ""))
+                     f" | trames manquantes {self.manque}, sautées {self.saute}, retard {max(0, self.retard) * 1000:.0f} ms | blocs {p.pce.emis}, répétés {p.pce.repetes}" + (f" | délai {p.delai:.0f} ms" if p.delai else ""))
             p.ferme()
 
 
@@ -106,8 +108,9 @@ async def main():
     a.add_argument("--port", type=int, default=8192, help="port AudioSocket, sur 127.0.0.1")
     a.add_argument("--adresse", default="127.0.0.1")
     a.add_argument("--service", type=int, default=8191, help="port du service LECAM")
-    a.add_argument("--niveau", type=float, default=-14.0, help="niveau d'émission en dBm0")
+    a.add_argument("--niveau", type=float, default=-22.0, help="niveau d'émission en dBm0")
     a.add_argument("--sans-retournement", action="store_true", help="reste à 1200/75, pour comparer")
+    a.add_argument("--sans-correction", action="store_true", help="n'emploie pas la correction d'erreurs du Minitel")
     a.add_argument("--sons", help="garde le son des appels dans ce dossier ; on peut y retrouver le code de la carte")
     o = a.parse_args()
     actifs, compte = set(), 0

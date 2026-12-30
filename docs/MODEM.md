@@ -13,7 +13,8 @@ Le lecteur du Magis répond d'habitude à 75 bauds. Il sait pourtant demander au
 |---|---|---|
 | Retournement et longues réponses | ✅ | ✅ le 30 décembre 2026, 28 retournements sur 28 au dernier long appel, avec une première version branchée par SIP |
 | Récepteur `v23.c` | ✅ | ✅ relit sans perte les caractères enregistrés pendant ces appels |
-| Version de ce dépôt, par AudioSocket, avec le menu vocal | ✅ avec un Asterisk isolé | pas encore essayé |
+| Menu vocal, connexion et premier retournement avec la version de ce dépôt, par AudioSocket | ✅ | ✅ par le réseau téléphonique |
+| Correction d'erreurs dans le sens 1200 bauds, ajoutée après ce premier appel, où la ligne était trop mauvaise | ✅ | pas encore essayée |
 
 ## L'échange, pas à pas
 
@@ -48,6 +49,18 @@ Les délais de la STUM 1B sont courts :
 
 L'aller-retour de la ligne est compris dans les 440 ms. En simulation, 340 ms passent et 400 ms ne passent pas. Sur ma ligne, l'acquittement de l'étape 5 arrive 240 à 300 ms après le retournement.
 
+## La correction d'erreurs
+
+Les durées du tableau viennent d'appels restés sur mon réseau local. Au premier appel par le réseau téléphonique, le Minitel recevait des caractères faux : il renvoie alors `1A` (SUB) pour chacun, et le lecteur redemande la consigne. MiniPavi a la même ligne, mais emploie la procédure de correction d'erreurs du Minitel (PCE). Ce modem aussi, maintenant.
+
+- Le serveur envoie `1B 3A 69 44` (PRO2 START PROCEDURE), le Minitel répond `1B 3A 73` et son octet d'état.
+- Tout part ensuite par blocs de 17 octets : 15 de données, un CRC, un NUL.
+- Sur un bloc faux, le Minitel envoie `15 4n`. On reprend au bloc n, précédé de `16 16 4n`.
+- **Le retournement arrête la correction.** Elle reprend seule au retour, au bloc 0. Une réponse du lecteur n'est donc pas protégée par elle, mais par son propre CRC.
+- Il ne faut surtout pas se retourner avant d'avoir vu partir le 390 Hz : le Minitel peut encore redemander le dernier bloc.
+
+Si le Minitel ne répond pas à cinq ordres de mise en route, l'appel continue sans correction. L'option `--sans-correction` s'en passe.
+
 ## Ce que j'ai appris en route
 
 1. **Ne pas couper sa porteuse avant d'avoir vu partir celle du Minitel.** Ma première version se retournait dès l'ordre RET1 envoyé. Un ordre abîmé, et le Minitel, resté à 1200/75, perdait la porteuse et raccrochait. Le modem attend maintenant l'étape 3, renvoie l'ordre jusqu'à trois fois, puis continue à 75 bauds.
@@ -62,6 +75,7 @@ L'aller-retour de la ligne est compris dans les 440 ms. En simulation, 340 ms pa
 |---|---|
 | `modem/v23.c`, `v23.py` | modulation et démodulation V23 dans les deux sens, sans bibliothèque |
 | `modem/pont.py` | les états du retournement : du son en entrée, du son en sortie |
+| `modem/pce.py` | la correction d'erreurs : blocs, CRC, répétitions |
 | `modem/modem.py` | reçoit les appels d'Asterisk par AudioSocket, 4 à la fois |
 | `modem/liaison.py` | relie l'appel au service LECAM (`serveur.py`), par WebSocket |
 | `modem/extensions_lecam.conf` | le menu vocal |
@@ -93,7 +107,7 @@ L'appelant entend alors le menu :
 
 Tous les appels attendent donc environ 13 secondes de plus. Il faut un téléphone à fréquences vocales pour taper 1, puis appuyer sur Connexion/Fin à la tonalité.
 
-Le journal du modem : `journalctl -u minitel-lecam-modem -f`. Il ne contient ni le numéro de l'appelant ni les octets échangés.
+Le journal du modem : `journalctl -u minitel-lecam-modem -f`. La ligne de fin compte les blocs répétés, qui disent la qualité de la ligne. Il ne contient ni le numéro de l'appelant ni les octets échangés.
 
 > ⚠️ L'option `--sons DOSSIER` de `modem.py` enregistre les appels, pour chercher une panne. **On peut y retrouver le code de la carte.** Elle est désactivée par défaut.
 
@@ -104,10 +118,10 @@ gcc -O2 -shared -fPIC -o modem/libv23.so modem/v23.c -lm
 python3 modem/essais_modem.py
 ```
 
-Huit appels en parallèle, un peu plus d'une minute : lecture, écriture, lignes lentes, écho, paquets perdus, Minitel qui ne comprend pas l'ordre de se retourner.
+Huit appels en parallèle, un peu plus d'une minute : lecture, écriture, lignes lentes, écho, friture, paquets perdus, Minitel qui ne comprend pas l'ordre de se retourner.
 
 ## Sources
 
-- STUM 1B, France Télécom : « Retournement du modem ».
+- STUM 1B, France Télécom : « Retournement du modem » et « Procédure de correction d'erreur ».
 - STUCAM, France Télécom, 25 août 1987, p. 85 à 87.
 - Voix du menu : synthèse [Piper](https://github.com/OHF-Voice/piper1-gpl), voix `fr_FR-siwis-medium`, entraînée sur le corpus [SIWIS](https://datashare.is.ed.ac.uk/handle/10283/2353) (CC BY 4.0).
