@@ -329,9 +329,9 @@ Première écriture réussie le 30 décembre 2026 : une fiche de 14 octets à ce
 
 Le format des fiches est décrit dans [minitel-magis-repertoire](https://github.com/labbej27/minitel-magis-repertoire#format-dune-fiche-répertoire).
 
-### Écrire une fiche du second répertoire
+### Écrire une fiche du second répertoire ✅
 
-> Essayé sur la fausse carte seulement, pas encore sur une vraie.
+Le service lit et écrit ce répertoire sur une vraie carte, depuis un vrai Magis, depuis le 30 décembre 2026. L'exemple ci-dessous suit le même programme avec un autre contenu.
 
 `6F3A` est un fichier à enregistrements : on écrit une fiche entière avec UPDATE RECORD (`DC`), P1 = numéro de la fiche, P2 = `04`. Le code doit avoir été présenté, comme ci-dessus. Ici, une fiche de 24 octets, « ESSAI », 811 :
 
@@ -369,7 +369,6 @@ Une fiche vide ne contient que des `FF`. Si EXT1 ne vaut pas `FF`, la fin du num
 - La saisie au clavier gérée par le lecteur (ENTER). Le code pourrait alors être tapé et présenté sans jamais passer par la ligne.
 - Le retournement du modem, qui ferait passer les réponses de 75 à 1200 bauds.
 - Les instructions `AE` et `A0` à `B7`.
-- Le second répertoire (`6F3A`) : lecture et écriture fonctionnent sur la fausse carte, mais rien n'a encore abouti sur une vraie.
 
 ## Sources
 

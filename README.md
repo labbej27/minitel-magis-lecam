@@ -20,10 +20,10 @@ Pour faire la même chose depuis un ordinateur avec un lecteur PC/SC, voir [mini
 |---|---|---|
 | Lire le répertoire personnel (`6F11`) | oui | **oui** |
 | Ajouter une fiche | oui | **oui** |
-| Modifier ou supprimer une fiche | oui | pas encore essayé |
+| Modifier ou supprimer une fiche du répertoire personnel | oui | pas encore essayé |
 | Annuler la dernière écriture | oui | pas encore essayé |
-| Lire le second répertoire (`6F3A`) | oui | pas encore abouti |
-| Ajouter, modifier ou supprimer une fiche du second répertoire | oui | pas encore essayé |
+| Lire le second répertoire (`6F3A`) | oui | **oui** |
+| Écrire dans le second répertoire | oui | **oui** |
 | Magis Club, LECAM externe | non | pas encore essayé |
 
 Une lecture de 10 fiches prend environ 2 min 30, un ajout 3 min 40 avec les vérifications : le Minitel n'émet qu'à 75 bauds.
