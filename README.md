@@ -21,7 +21,7 @@ Pour faire la même chose depuis un ordinateur avec un lecteur PC/SC, voir [mini
 | Lire le répertoire personnel (`6F11`) | oui | **oui** |
 | Ajouter une fiche | oui | **oui** |
 | Supprimer une fiche du répertoire personnel | oui | **oui** |
-| Modifier une fiche du répertoire personnel | oui | pas encore essayé |
+| Modifier une fiche du répertoire personnel | oui | **oui** |
 | Annuler la dernière écriture | oui | pas encore essayé |
 | Lire le second répertoire (`6F3A`) | oui | **oui** |
 | Écrire dans le second répertoire | oui | **oui** |
