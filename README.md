@@ -67,7 +67,7 @@ Le script vérifie d'abord que tout est en place, puis installe :
 
 1. le serveur de dialogue, dans `/opt/minitel-magis-lecam`, qui démarre avec la machine et n'écoute que sur `127.0.0.1:8191` ;
 2. la page du service, `lecam/index.php`, dans le dossier web ;
-3. le code `LECAM` dans l'annuaire de MiniPaviAcc (`/etc/minipavi/paviacc.conf`, ou le second argument). Il montre la modification et demande confirmation.
+3. le code `LECAM` dans l'annuaire de MiniPaviAcc (`/etc/minipavi/paviacc.conf`, ou le second argument). Si le code y est déjà, seule sa description est mise à jour. Le script montre la modification et demande confirmation.
 
 On peut le relancer pour mettre à jour. `retire.sh` fait l'inverse et garde le journal et les copies de cartes, qui sont dans `/var/lib/minitel-lecam`.
 

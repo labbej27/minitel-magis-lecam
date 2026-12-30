@@ -5,7 +5,7 @@
 #
 # 1. le serveur de dialogue, dans /opt/minitel-magis-lecam, démarré avec la machine ;
 # 2. la page du service, dans DOSSIER_WEB/lecam ;
-# 3. le code LECAM dans l'annuaire de MiniPaviAcc, après confirmation.
+# 3. le code LECAM et sa description dans l'annuaire de MiniPaviAcc, après confirmation.
 # On peut le relancer pour mettre à jour. retire.sh fait l'inverse.
 set -e
 cd "$(dirname "$0")"
