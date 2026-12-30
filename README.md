@@ -28,7 +28,7 @@ Pour faire la même chose depuis un ordinateur avec un lecteur PC/SC, voir [mini
 
 Une lecture de 10 fiches prend environ 2 min 30, un ajout 3 min 40 avec les vérifications : le Minitel n'émet qu'à 75 bauds.
 
-Le lecteur sait aussi retourner le modem pour répondre à 1200 bauds. MiniPavi ne le permet pas, mais avec un modem d'essai, qui n'est pas dans ce dépôt, mon Magis lit les 10 fiches en 15 s et fait un ajout vérifié en 37 s. Le service reconnaît tout seul une ligne rapide et demande alors plusieurs morceaux par réponse ; `--lent` l'en empêche.
+Le lecteur sait aussi retourner le modem pour répondre à 1200 bauds. La passerelle MiniPavi ne le permet pas, mais le [modem retournable](docs/MODEM.md) de ce dépôt, si : mon Magis lit alors les 10 fiches en 15 s et fait un ajout vérifié en 37 s. Ces durées ont été relevées avec une première version, branchée autrement ; celle du dépôt n'a tourné que sur simulateur. Le service reconnaît tout seul une ligne rapide et demande alors plusieurs morceaux par réponse ; `--lent` l'en empêche.
 
 ## ⚠️ Avant d'écrire sur une carte
 
@@ -74,6 +74,8 @@ Le script vérifie d'abord que tout est en place, puis installe :
 On peut le relancer pour mettre à jour. `retire.sh` fait l'inverse et garde le journal et les copies de cartes, qui sont dans `/var/lib/minitel-lecam`.
 
 La page de retour est une constante en tête de `index.php`.
+
+Pour les réponses à 1200 bauds, un second script ajoute le modem et un menu vocal devant MiniPavi : `sudo sh modem/installe.sh`. Voir [docs/MODEM.md](docs/MODEM.md).
 
 Il ne reste qu'à appeler MiniPavi depuis le Magis, carte insérée, et à demander `LECAM`.
 
@@ -125,13 +127,14 @@ En cas de souci, `journal.log` contient tous les octets échangés, sauf le code
 | `index.php` | service MiniPavi |
 | `installe.sh`, `retire.sh`, `annuaire.sh`, `minitel-lecam.service` | installation |
 | `essais.py`, `essais_ecriture.py` | faux Magis, faux lecteur et fausse carte |
+| `modem/` | modem retournable et menu vocal, décrits dans [docs/MODEM.md](docs/MODEM.md) |
 
 Pour lancer les essais sans Minitel :
 
 ```bash
-python3 serveur.py --port 8192 &
-python3 essais.py 8192
-python3 essais_ecriture.py 8192
+python3 serveur.py --port 8195 &
+python3 essais.py 8195
+python3 essais_ecriture.py 8195
 ```
 
 Ils simulent aussi une ligne bruitée, des codes faux et une écriture interrompue.

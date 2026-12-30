@@ -2,3 +2,4 @@ __pycache__/
 journal.log
 copies/
 *.bin
+*.so

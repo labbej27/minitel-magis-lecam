@@ -41,7 +41,7 @@ Sans la demande de connexion, le Magis affiche la trame comme du texte.
 
 - La première consigne doit ensuite être la **mise en mode**.
 - L'acquittement peut se perdre ou arriver abîmé. Le serveur peut continuer sans lui : cela marche. ✅
-- Après la première mise en mode, le lecteur tente de retourner le modem pour émettre à 1200 bauds. Le serveur voit passer `13 4C`. S'il ne répond rien, le lecteur renonce au bout d'environ 3 secondes et émet au rythme de 75 bauds. ✅
+- Après la première mise en mode, le lecteur tente de retourner le modem pour émettre à 1200 bauds. Le serveur voit passer `13 4C`. S'il ne répond rien, le lecteur renonce au bout d'environ 3 secondes et émet au rythme de 75 bauds. ✅ Le [modem retournable](MODEM.md) sait lui répondre : tout l'échange y est décrit.
 - On peut refaire une demande de connexion et une mise en mode à tout moment. **La carte est alors remise à zéro** : un code déjà présenté n'est plus valable.
 
 ## 2. Le format des blocs
@@ -395,7 +395,6 @@ Une fiche vide ne contient que des `FF`. Si EXT1 ne vaut pas `FF`, la fin du num
 
 - Le **Magis Club** et un **LECAM externe** répondent-ils aux mêmes trames ? Rien n'a encore été essayé.
 - La saisie au clavier gérée par le lecteur (ENTER). Le code pourrait alors être tapé et présenté sans jamais passer par la ligne.
-- Le retournement du modem fait passer les réponses de 75 à 1200 bauds. Il marche avec mon Magis et un modem d'essai, qui n'est pas dans ce dépôt : 10 fiches lues en 15 s au lieu de 2 min 30, un ajout vérifié en 37 s au lieu de 3 min 40.
 - Les instructions `AE` et `A0` à `B7`.
 
 ## Sources

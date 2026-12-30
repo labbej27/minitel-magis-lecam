@@ -17,7 +17,7 @@ if [ -e /etc/systemd/system/minitel-lecam.service ]; then
 fi
 if [ -e /opt/minitel-magis-lecam/lecam.py ]; then
   for f in lecam.py carte.py editeur.py serveur.py LICENSE; do rm -f "/opt/minitel-magis-lecam/$f"; done
-  rmdir /opt/minitel-magis-lecam
+  rmdir /opt/minitel-magis-lecam 2>/dev/null || echo "    reste le modem : sudo sh modem/retire.sh"
 fi
 echo "ok  LECAM retiré"
 [ ! -d /var/lib/minitel-lecam ] || echo "    journal et copies de cartes gardés dans /var/lib/minitel-lecam"
