@@ -100,6 +100,16 @@ Dans un répertoire : **A** ajouter, **M** modifier, **S** supprimer, **E** écr
 
 Le second répertoire a ses propres limites : 10 caractères par nom, et un nombre de fiches fixé par la carte. Toutes les cartes n'ont pas ce fichier ; le service le signale.
 
+### Annuler la dernière écriture (choix 4)
+
+Avant chaque écriture, le serveur enregistre dans `copies/` le contenu d'avant et celui d'après. Le choix 4 relit la carte, la reconnaît à son contenu, montre ce qui va être remis, puis demande confirmation et le code. Il sert aussi à réparer une écriture interrompue.
+
+Il fonctionne **même après avoir raccroché**, ou après un redémarrage du serveur. Ses limites :
+
+- **Carte devenue vide** : l'annulation n'est possible que pendant le même appel. Rien ne distingue deux cartes vides, et le service pourrait montrer le répertoire de quelqu'un d'autre.
+- **Carte modifiée ailleurs entre-temps** : en général, elle n'est plus reconnue et rien n'est écrit.
+- **Un seul retour en arrière** : l'annulation est elle-même une écriture. Refaire le choix 4 juste après remet ce qui venait d'être annulé.
+
 En cas de souci, `journal.log` contient tous les octets échangés, sauf le code.
 
 ## Les fichiers
