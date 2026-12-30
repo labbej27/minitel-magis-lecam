@@ -8,6 +8,7 @@ DOSSIER reçoit journal.log et copies/ ; par défaut, celui de ce fichier.
 import argparse
 import asyncio
 import base64
+import collections
 import datetime
 import hashlib
 import pathlib
@@ -31,6 +32,7 @@ PAGE = (b"\x0c\x1fBAREPERTOIRE DE LA CARTE MAGIS"
         b"\x1fMALa ligne est lente : comptez deux a cinq"
         b"\x1fNAminutes. Rien n'est ecrit sans le code.\x1fOA")
 PAR_PAGE = 16
+LENT = False
 
 
 class Fini(Exception):
@@ -41,7 +43,8 @@ class Ligne:
     def __init__(self, reader, writer):
         self.r, self.w, self.recu, self.debut = reader, writer, bytearray(), time.monotonic()
         self.retournement, self.dernier, self.crc = False, 0, False
-        self.secret = self.crc_serveur = False
+        self.secret = self.crc_serveur = self.rapide = False
+        self.heures = collections.deque(maxlen=20)      # arrivée des derniers octets, pour mesurer le débit
         self.paires = set()                 # copies faites pendant cet appel
 
     def note(self, texte):
@@ -86,6 +89,7 @@ class Ligne:
                 # MiniPavi retire le CR qui termine un message : il reste une trame vide.
                 self.recu += data or b"\r"
                 self.dernier = time.monotonic()
+                self.heures.extend([self.dernier] * max(1, len(data)))
                 self.retournement |= lecam.RETOURNEMENT in self.recu
 
     async def attend(self, test, delai):
@@ -129,6 +133,45 @@ class Ligne:
             except Fini:
                 if self.tache.done():
                     raise
+
+    async def serie(self, consignes, quoi):
+        """Réponse en plusieurs blocs. Rend les éléments, ou None ; seule une lecture passe par ici."""
+        bons, vains = {}, 0                 # blocs justes déjà reçus, à leur rang
+        self.recu.clear()
+        self.envoie(lecam.message(consignes, None, self.crc_serveur), quoi)
+        def test(recu):
+            i = recu.find(lecam.REPETER)
+            if i >= 0 and len(recu) > i + 3:
+                return recu[i + 3]
+            if lecam.FIN_LECTEUR + b"\r" in recu or len(recu) > 8 and time.monotonic() - self.dernier > 2:
+                return bytes(recu)
+        while True:
+            m = await self.attend(test, 12)
+            self.recu.clear()
+            if m is None:
+                break
+            if isinstance(m, int):
+                vains += 1
+                if vains == 4:
+                    break
+                self.note(f"   le lecteur redemande le bloc {m & 15}")
+                self.envoie(lecam.message(consignes, m, self.crc_serveur), quoi + " (répété)")
+                continue
+            avant = len(bons)
+            bons = lecam.lit_blocs(m) | bons
+            vains = 0 if len(bons) > avant else vains + 1
+            bloc = next(n for n in range(17) if n not in bons)
+            # Le dernier bloc est un en-tête sans données, ou un compte rendu d'erreur.
+            if bloc and bloc == len(bons) and (bons[bloc - 1][-1][0] != 0x78 or len(bons[bloc - 1][-1][1]) == carte.ENTETE):
+                self.crc = True
+                return [e for n in range(bloc) for e in bons[n]]
+            if bloc > 14 or vains == 4:
+                break
+            self.envoie(lecam.redemande(bloc), f"bloc {bloc} abîmé ou absent, redemandé")
+        # Une réponse encore en route passerait pour celle de la lecture suivante.
+        await self.calme()
+        self.note("   lecture en série abandonnée")
+        return None
 
     async def transaction(self, consignes, quoi, delai, unique=False):
         """unique : consigne à ne jamais exécuter deux fois et à cacher (présentation du code).
@@ -192,9 +235,13 @@ async def ouvre(ligne):
     r = await ligne.transaction(lecam.mise_en_mode(lecam.GERE_MINITEL | lecam.AVEC_CRC), "mise en mode", 25)
     if r is None:
         raise carte.Refus("Le lecteur ne repond pas.")
+    # 20 octets en 2,7 s à 75 bauds, en 0,17 s si le modem du Minitel s'est retourné.
+    ligne.rapide = not LENT and len(ligne.heures) == 20 and ligne.heures[-1] - ligne.heures[0] < 1
+    ligne.crc_serveur = ligne.rapide        # un ordre abîmé est redemandé par le lecteur, au lieu d'être exécuté
+    ligne.note("   réponses à " + ("1200" if ligne.rapide else "75") + " bauds")
     for e in r:
         ligne.note("   " + lecam.explique(*e))
-    await asyncio.sleep(1.5)                # le lecteur remet ses aiguillages en place
+    await asyncio.sleep(0.4 if ligne.rapide else 1.5)       # le lecteur remet ses aiguillages en place
     return any(g == 0x76 for g, _ in r)
 
 
@@ -204,7 +251,13 @@ def lecteur(ligne):
         for e in r or []:
             ligne.note("   " + lecam.explique(*e))
         return r
-    return carte.Carte(executer, lambda t: ligne.envoie(b"\x1fUA" + t.encode() + b"\x18", "avancement"))
+
+    async def serie(programme, quoi):
+        r = await ligne.serie(lecam.charge(0, programme) + lecam.execute(0), quoi)
+        for e in r or []:
+            ligne.note("   " + lecam.explique(*e))
+        return r
+    return carte.Carte(executer, lambda t: ligne.envoie(b"\x1fUA" + t.encode() + b"\x18", "avancement"), serie if ligne.rapide else None)
 
 
 async def ouvre_carte(ligne):
@@ -273,7 +326,7 @@ async def ecriture(ligne, avant, cible, sorte, ecrit):
         except carte.CodeADemander as e:
             message, defaut = str(e), False
         finally:
-            ligne.crc_serveur = False
+            ligne.crc_serveur = ligne.rapide
             await ligne.calme()
 
 
@@ -471,8 +524,11 @@ async def main():
     p = argparse.ArgumentParser()
     p.add_argument("--port", type=int, default=8191)
     p.add_argument("--donnees", type=pathlib.Path)
+    p.add_argument("--lent", action="store_true", help="un bloc par réponse, même si la ligne est rapide")
     options = p.parse_args()
     port = options.port
+    global LENT
+    LENT = options.lent
     if options.donnees:
         global COPIES, JOURNAL
         COPIES, JOURNAL = options.donnees / "copies", options.donnees / "journal.log"

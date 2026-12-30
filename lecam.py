@@ -101,6 +101,27 @@ def lit_reponse(recu, crc_exige=False):
     return elements
 
 
+def redemande(bloc):
+    """Le lecteur renvoie sa réponse à partir de ce bloc, sans rien réexécuter."""
+    return DEBUT + bytes((0x2a, 0x60 | bloc)) + b"\r"
+
+
+def lit_blocs(recu):
+    """Blocs justes d'une longue réponse, à leur rang : {rang: éléments}."""
+    r, i = {}, recu.find(DEBUT)
+    while i >= 0:
+        fin = recu.find(FIN_LECTEUR, i + 3)
+        if fin < 0:
+            break
+        bloc, i = recu[i:fin + 3], recu.find(DEBUT, fin + 3)
+        if len(bloc) < 8 or bloc[2] & 0x57 != 0x57 or bloc[3] & 0x60 != 0x60:
+            continue
+        elements = lit_reponse(bloc, True)
+        if isinstance(elements, list) and elements:
+            r.setdefault(bloc[3] & 15, elements)
+    return r
+
+
 def recoupe(copies, essais=512):
     """Reconstitue un message à partir de plusieurs copies abîmées (octets faux ou perdus).
 

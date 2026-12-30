@@ -14,6 +14,7 @@ async def connect(port):
 
 
 def key(w, data):
+    if len(data) > 125: key(w, data[:125]); return key(w, data[125:])
     w.write(bytes([0x81, 0x80 | len(data)]) + b"abcd" + bytes(c ^ b"abcd"[i & 3] for i, c in enumerate(data)))
 
 FICHES = [("MAMAN", "0261910001"), ("TELETEL", "3615"), ("ASTREINTE BUREAU", "0199000002")] + \
@@ -98,12 +99,12 @@ class Carte:
 
 def interprete(p, carte):
     """Rend les TLV émis. Reproduit les seules instructions que nous employons."""
-    r, sorties, pc = bytearray(256), b"", 0
+    r, sorties, pc = bytearray(256), [], 0
     r[7] = 0xBC
     for _ in range(3000):
         i = pc; op = p[pc]
         if op == 0x17:
-            assert not sorties or len(sorties) == 2 + sorties[1], "deux SEND : deux blocs sur le vrai lecteur"
+            assert len(sorties) <= 15, "blocs numérotés de 0 à 14"
             return sorties
         if op & 0xF0 == 0x50:
             n = (op & 15) + 1; r[p[pc + 1]:p[pc + 1] + n] = p[pc + 2:pc + 2 + n]; pc += 2 + n
@@ -127,13 +128,25 @@ def interprete(p, carte):
             n = (p[pc + 1] & 31) + 1
             v = p[pc + 2:pc + 2 + n] if p[pc + 1] & 0x60 == 0x20 else bytes(r[p[pc + 2]:p[pc + 2] + n])
             pc += 2 + (n if p[pc + 1] & 0x60 == 0x20 else 1)
-            if op == 0x19: sorties += bytes((0x78, n)) + v
+            if op == 0x19: sorties.append(bytes((0x78, n)) + v)      # deux SEND : deux blocs sur le vrai lecteur
         else: raise SystemExit(f"instruction inconnue {op:02X} à {pc}")
     raise SystemExit("boucle sans fin")
 
 
-def reponse(tlv, crc=True):
-    return b"\x1f\x3c" + (b"\x77\x60" + L.code_p16(tlv + L.crc(tlv).to_bytes(2, "big")) if crc else b"\x74" + L.code_p16(tlv)) + L.FIN_LECTEUR + b"\r"
+def reponse(blocs, crc=True, premier=0, repete=False):
+    """blocs : TLV d'un bloc, ou liste. premier : à partir de ce bloc, pour une répétition."""
+    if isinstance(blocs, bytes): blocs = [blocs]
+    r = b""
+    for n, tlv in list(enumerate(blocs))[premier:]:
+        ic = (0x70 if repete else 0x60) | n
+        r += b"\x1f\x3c" + (bytes((0x77, ic)) + L.code_p16(tlv + L.crc(tlv).to_bytes(2, "big")) if crc else b"\x74" + L.code_p16(tlv)) + L.FIN_LECTEUR
+    return r + b"\r"
+
+
+def demande(m):
+    """Rang du bloc si m contient une demande de répétition du serveur."""
+    i = m.find(L.REDEMANDE[:3])
+    return m[i + 3] & 15 if i >= 0 and len(m) > i + 4 else None
 
 
 def abime(m, taux):
@@ -156,10 +169,11 @@ async def seance(port, choix, crc=True, bruit=0, inseree=True, adn_refus=False, 
             d = await asyncio.wait_for(r.read(4096), 0.3); vu += d; tout += d
         except asyncio.TimeoutError: pass
         if etat == "page" and b"\x1fOA" in vu: key(w, choix); etat = "va"; vu.clear()
-        elif L.REDEMANDE in vu: vu.clear(); n += 1; key(w, abime(b"\r" + derniere.replace(b"\x77\x60", b"\x77\x70"), bruit))
+        elif (b := demande(vu)) is not None: vu.clear(); n += 1; key(w, abime(b"\r" + reponse(derniere, crc, b, True), bruit))
         elif L.CONNEXION in vu: vu.clear(); key(w, L.ACQUITTEMENT + b"\r")
         elif L.FIN_SERVEUR + b"\r" in vu:
-            i = vu.index(L.DEBUT); t = L.decode_p16(vu[i + 3:vu.index(L.FIN_SERVEUR)]); vu.clear()
+            i = vu.index(L.DEBUT); it = vu[i + 2]; t = L.decode_p16(vu[i + 3 + (it & 1):vu.index(L.FIN_SERVEUR)]); vu.clear()
+            if it & 2: assert not L.crc(t); t = t[:-2]
             if t[0] == 0x41:
                 assert t[2] == 0x81
                 tlv = bytes.fromhex("700405000500") + (bytes.fromhex("760a26bf00f0000083900000") if puce else b"")
@@ -167,8 +181,8 @@ async def seance(port, choix, crc=True, bruit=0, inseree=True, adn_refus=False, 
             else:
                 assert t[0] == 0x43 and t[-4:] == L.execute(0)
                 tlv = interprete(t[4:2 + t[1]], puce)
-            derniere = reponse(tlv, crc); n += 1
-            envoi = abime(derniere, bruit)
+            derniere = tlv; n += 1
+            envoi = abime(reponse(tlv, crc), bruit)
             key(w, bytes(envoi))
         elif etat == "va" and b"Sommaire" in vu:
             if b"menu" in vu and b"1/2" in vu: key(w, b"\x13H"); vu.clear(); continue

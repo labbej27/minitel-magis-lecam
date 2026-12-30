@@ -91,6 +91,8 @@ Redemander une réponse **ne réexécute pas** le programme, et cela peut se fai
 
 De son côté, le lecteur attend 10 secondes, redemande 3 fois, puis se déconnecte.
 
+Avant d'abandonner une réponse, il faut attendre que la ligne se taise. Une répétition encore en route passerait pour la réponse à la consigne suivante. Mes essais sur simulateur l'ont montré : une fiche disparaissait de la liste, sans aucune erreur.
+
 ## 3. Les consignes (serveur vers lecteur)
 
 Elles sont au format TLV : type, longueur, valeur. Plusieurs consignes peuvent se suivre dans un message ; celle qui appelle une réponse (LI) doit être la dernière.
@@ -348,6 +350,12 @@ Dans un fichier à enregistrements comme `6F3A`, transmettre chaque fiche vide c
 
 Réponse relevée quand les fiches 3 à 10 sont vides : `0B 04 18 90 00 00`. R09 vaut 11 : le lecteur a fait huit tours de boucle. En une demande, on sait donc qu'il ne reste plus de fiche.
 
+### Lire plusieurs morceaux par réponse ❔
+
+Essayé sur simulateur seulement. Le service ne le fait que si la réponse à la mise en mode arrive à 1200 bauds, ce que MiniPavi ne permet pas.
+
+Le programme boucle : INPUT, SEND de l'en-tête et des 26 octets lus, puis ADD (`88 0A 1A`) sur l'adresse basse. Il finit par un SEND de l'en-tête seul, qui sert de marque de fin. Chaque SEND donne un bloc numéroté, 15 au plus. Le serveur garde les blocs justes et redemande à partir du premier qui manque (`1F 3C 2A 6n 0D`). L'adresse contenue dans chaque bloc permet de vérifier qu'il est à sa place. Si la série échoue, le service reprend la lecture morceau par morceau. Voir `prog_serie` et `prog_fiches` dans `carte.py`.
+
 ### Écrire une fiche du second répertoire ✅
 
 Le service lit et écrit ce répertoire sur une vraie carte, depuis un vrai Magis, depuis le 30 décembre 2026. L'exemple ci-dessous suit le même programme avec un autre contenu. Réponse relevée : `01 04 18 90 00 00`.
@@ -380,13 +388,14 @@ Une fiche vide ne contient que des `FF`. Si EXT1 ne vaut pas `FF`, la fin du num
 3. **Sans CRC, un octet perdu passe inaperçu.** Le décalage donne des données fausses, mais plausibles. Demander toujours e = 1.
 4. **La fin d'une réponse ressemble à des touches.** En P/1/6, tout est entre `40` et `7F`, donc des lettres. Après une erreur, attendre que la ligne se taise avant d'écouter le clavier.
 5. **Un `0D` isolé suit la réponse** et peut arriver après l'envoi suivant du serveur.
-6. **Une page envoyée dès la connexion peut être avalée** par la passerelle MiniPavi. Attendre une demi-seconde.
+6. **La carte peut redémarrer en cours de route**, sans doute sur un faux contact. Plus aucun fichier n'est alors sélectionné et la lecture suivante est refusée (`94 00`), même si l'écriture a réussi. Le service resélectionne le fichier une fois avant de relire.
+7. **Une page envoyée dès la connexion peut être avalée** par la passerelle MiniPavi. Attendre une demi-seconde.
 
 ## 9. Ce qui reste à explorer
 
 - Le **Magis Club** et un **LECAM externe** répondent-ils aux mêmes trames ? Rien n'a encore été essayé.
 - La saisie au clavier gérée par le lecteur (ENTER). Le code pourrait alors être tapé et présenté sans jamais passer par la ligne.
-- Le retournement du modem, qui ferait passer les réponses de 75 à 1200 bauds.
+- Le retournement du modem fait passer les réponses de 75 à 1200 bauds. Il marche avec mon Magis et un modem d'essai, qui n'est pas dans ce dépôt : 10 fiches lues en 27 s au lieu de 2 min 30.
 - Les instructions `AE` et `A0` à `B7`.
 
 ## Sources

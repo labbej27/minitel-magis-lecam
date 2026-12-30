@@ -11,6 +11,7 @@ MF, DF, REPERTOIRE, ADN = 0x3F00, 0x7F10, 0x6F11, 0x6F3A
 SELECT, GET_RESPONSE, READ_BINARY, READ_RECORD = 0xA4, 0xC0, 0xB0, 0xB2
 VERIFY, UPDATE_BINARY, UPDATE_RECORD = 0x20, 0xD6, 0xDC
 MORCEAU = 26            # 6 octets d'en-tête + 26 = 32, le maximum d'un SEND
+BLOCS = 13              # par réponse : ils sont numérotés de 0 à 14, et il en faut un pour la fin
 ENTETE = 6              # R09-R0E : adresse, longueur, ME1, ME2, MDC
 
 # R90 = 00 : table d'état vide ; R07 = A0 : classe des cartes Magis (ROM 0x3548).
@@ -53,6 +54,19 @@ def prog_lecture(ins, adresse, n, tout=False):
             + si(0x90, 6 + len(plein), 0x0F, 0xFF) + plein + send(0x09, ENTETE) + STOP)
 
 
+def prog_serie(adresse, blocs, n=MORCEAU, tout=False):
+    """Lit `blocs` morceaux de suite, un SEND chacun, puis envoie l'en-tête seul pour dire que c'est fini.
+    Sauf `tout`, s'arrête au premier qui commence par FF. Réservé aux réponses à 1200 bauds."""
+    assert 1 <= blocs <= BLOCS and (adresse & 255) + blocs * n <= 255
+    lire = bytes((0x0A, READ_BINARY, 0x09, n, 0x90))
+    suite = send(0x09, ENTETE + n) + bytes((0x88, 0x0A, n))
+    corps = lire + si(0xB0, 6 + (0 if tout else 6) + len(suite) + 6, 0x0C, 0x90)
+    corps += b"" if tout else si(0x90, 6 + len(suite) + 6, 0x0F, 0xFF)
+    corps += suite
+    return (DEPART + ldr(0x09, adresse.to_bytes(2, "big")) + corps
+            + si(0xB0, -len(corps), 0x0A, (adresse & 255) + blocs * n) + send(0x09, ENTETE) + STOP)
+
+
 def prog_code(code):
     """Présente le code CHV1 puis l'efface des registres (même suite que la ROM en 0x5501)."""
     assert code.isdigit() and 4 <= len(code) <= 8
@@ -67,6 +81,17 @@ def prog_ecriture(adresse, data, ins=UPDATE_BINARY):
     for i in range(0, len(data), 16):
         p += ldr(0x0F + i, data[i:i + 16])
     return p + bytes((0x0B, ins, 0x09, len(data), 0x0F, 0x90)) + send(0x09, ENTETE) + STOP
+
+
+def prog_fiches(premiere, derniere, n):
+    """Toutes les fiches non vides de `premiere` à `derniere`, un SEND chacune, puis l'en-tête seul."""
+    assert 1 <= premiere <= derniere < 255 and derniere - premiere < BLOCS
+    lire = bytes((0x0A, READ_RECORD, 0x09, n, 0x90))
+    plein, suivante = send(0x09, ENTETE + n), b"\x88\x09\x01"
+    corps = (lire + si(0xB0, 18 + len(plein) + len(suivante) + 6, 0x0C, 0x90) + si(0xB0, 12, 0x0F, 0xFF)
+             + si(0x90, 6 + len(plein), 0x0F + n - 14, 0xFF) + plein + suivante)
+    return (DEPART + ldr(0x09, bytes((premiere, 4))) + corps + si(0xB0, -len(corps), 0x09, derniere + 1)
+            + send(0x09, ENTETE) + STOP)
 
 
 def prog_fiche(premiere, derniere, n):
@@ -106,8 +131,33 @@ class Interrompue(Refus):
 class Carte:
     """executer(programme, quoi, unique) -> liste de (type, valeur) du lecteur, ou None."""
 
-    def __init__(self, executer, avance=None):
-        self.executer, self.avance = executer, avance
+    def __init__(self, executer, avance=None, serie=None):
+        """serie(programme, quoi) -> comme executer, pour une réponse en plusieurs blocs ; None sur une ligne lente."""
+        self.executer, self.avance, self.serie = executer, avance, serie
+
+    async def _blocs(self, programme, quoi):
+        """[(adresse, données)] puis l'adresse de fin, ou None s'il faut lire morceau par morceau."""
+        r = await self.serie(programme, quoi) if self.serie else None
+        blocs = [v for g, v in r or [] if g == 0x78]
+        if not r or len(blocs) != len(r) or len(blocs[-1]) != ENTETE or any(
+                len(v) < ENTETE or v[3:6] != b"\x90\0\0" for v in blocs) or any(len(v) == ENTETE for v in blocs[:-1]):
+            self.serie = None               # la suite de l'appel se fait morceau par morceau
+            return None
+        return [(int.from_bytes(v[:2], "big"), v[ENTETE:]) for v in blocs[:-1]], int.from_bytes(blocs[-1][:2], "big")
+
+    async def zone(self, i, fin, tout=False):
+        """Octets de i à fin lus en une seule réponse : autant de morceaux entiers que possible, ou None."""
+        blocs = min(BLOCS, (fin - i) // MORCEAU, (255 - (i & 255)) // MORCEAU)
+        if not self.serie or blocs < 2:
+            return None
+        r = await self._blocs(prog_serie(i, blocs, tout=tout), f"lecture {i} et suite")
+        if r is None:
+            return None
+        lus, bout = r
+        if [a for a, _ in lus] != list(range(i, i + len(lus) * MORCEAU, MORCEAU)) or bout != i + len(lus) * MORCEAU \
+                or any(len(d) != MORCEAU for _, d in lus) or tout and len(lus) != blocs:
+            return None
+        return b"".join(d for _, d in lus)
 
     async def ordre(self, programme, quoi, adresse=None, unique=False):
         r = await self.executer(programme, quoi, unique)
@@ -155,6 +205,12 @@ class Carte:
         while len(data) < taille:
             if self.avance:
                 self.avance(f"Lecture : {len(data)} octets sur {taille}")
+            z = await self.zone(len(data), taille)
+            if z:
+                data += z
+                if fin_repertoire(data) is not None:
+                    break
+                continue
             n = min(MORCEAU, taille - len(data))
             d = await self.lit(READ_BINARY, len(data), n, f"lecture {len(data)}")
             if d is None:
@@ -205,6 +261,15 @@ class Carte:
         """Le bloc de MORCEAU octets qui commence en i, toujours en entier."""
         return await self.lit(READ_BINARY, i, min(MORCEAU, taille - i), f"relecture {i}", tout=True)
 
+    async def _sur(self, fichier, lire, *args):
+        """Relecture après écriture. Si la carte a redémarré (faux contact), le fichier n'est plus
+        sélectionné : on le resélectionne une fois. Lire ne demande pas le code."""
+        try:
+            return await lire(*args)
+        except Refus:
+            await self.selectionne(MF, DF, fichier)
+            return await lire(*args)
+
     async def _autorise(self, d_office):
         """Refuse de continuer si le code à présenter pourrait être le dernier."""
         self._dit("Verification de la carte...")
@@ -239,13 +304,19 @@ class Carte:
                 self._dit(f"Ecriture {n} sur {len(morceaux)}")
                 await self._ecrit(i, d)
             fin = max(fin_utile(avant), fin_utile(cible))
-            for i in range(0, fin, MORCEAU):
+            i = 0
+            while i < fin:
                 self._dit(f"Relecture : {i} octets sur {fin}")
-                voulu = cible[i:i + MORCEAU]
-                if await self.relit(i, taille) != voulu:
-                    await self._ecrit(i, voulu)
-                    if await self.relit(i, taille) != voulu:
-                        raise Refus(f"Octets {i} differents.")
+                z = await self.zone(i, taille if taille - i < 2 * MORCEAU else min(taille, i + -(-(fin - i) // MORCEAU) * MORCEAU), tout=True)
+                if z and z == cible[i:i + len(z)]:
+                    i += len(z)
+                    continue
+                voulu, ici = cible[i:i + MORCEAU], i
+                i += MORCEAU
+                if await self._sur(REPERTOIRE, self.relit, ici, taille) != voulu:
+                    await self._ecrit(ici, voulu)
+                    if await self.relit(ici, taille) != voulu:
+                        raise Refus(f"Octets {ici} differents.")
         except Refus as e:
             raise Interrompue(str(e)) from None
 
@@ -263,6 +334,13 @@ class Carte:
         image, i = bytearray(b"\xff" * nombre * n), 1
         while i <= nombre:
             self._dit(f"Lecture : fiche {i} sur {nombre}")
+            fin = min(nombre, i + BLOCS - 1)
+            r = await self._blocs(prog_fiches(i, fin, n), f"fiches {i} a {fin}") if self.serie else None
+            if r and r[1] == (fin + 1) << 8 | 4 and [a for a, _ in r[0]] == sorted({a for a, _ in r[0]}) and all(a & 255 == 4 and i <= a >> 8 <= fin and len(d) == n for a, d in r[0]):
+                for a, d in r[0]:
+                    image[((a >> 8) - 1) * n:(a >> 8) * n] = d
+                i = fin + 1
+                continue
             ad, me1, me2, mdc, d = await self.ordre(prog_fiche(i, nombre, n), f"fiche {i}")
             if mdc or (me1, me2) != (0x90, 0):
                 raise Refus(f"Fiche {ad[0]} refusee : {me1:02X} {me2:02X} (MDC {mdc:02X}).")
@@ -301,7 +379,7 @@ class Carte:
                 await self._ecrit(r << 8 | 4, c[r], UPDATE_RECORD)
             for i, r in enumerate(changees, 1):
                 self._dit(f"Relecture : fiche {i} sur {len(changees)}")
-                if await self.relit_fiche(r, n) != c[r]:
+                if await self._sur(ADN, self.relit_fiche, r, n) != c[r]:
                     await self._ecrit(r << 8 | 4, c[r], UPDATE_RECORD)
                     if await self.relit_fiche(r, n) != c[r]:
                         raise Refus(f"Fiche {r} differente.")

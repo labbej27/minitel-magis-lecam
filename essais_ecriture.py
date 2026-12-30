@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Écriture sur la fausse carte : ./essais_ecriture.py [port] [graine] [cas]. Bruit dans les deux sens."""
 import asyncio, random, sys
-from essais import connect, key, Carte, interprete, reponse, abime, bcd
+from essais import connect, key, Carte, interprete, reponse, demande, abime, bcd
 import carte as C, lecam as L
 
 ENVOI, ANNUL, SOMMAIRE = b"\x13A", b"\x13E", b"\x13F"
@@ -34,8 +34,8 @@ class Magis:
                 self.ecran(attente[:i]); f = attente.find(b"\r", i)
                 if f < 0: attente = attente[i:]; break
                 m, attente = attente[i:f], attente[f + 1:]
-                if m + b"\r" == L.REDEMANDE:
-                    key(self.w, abime(b"\r" + derniere.replace(b"\x77\x60", b"\x77\x70"), self.bruit)); continue
+                if (b := demande(m + b"\r")) is not None:
+                    key(self.w, abime(b"\r" + reponse(derniere, premier=b, repete=True), self.bruit)); continue
                 t = L.decode_p16(m[4 if m[2] & 1 else 3:-3])
                 if m[2] & 2:
                     if random.random() < self.bruit * 5: t = bytes((t[0] ^ 1,)) + t[1:]      # bloc abîmé à l'aller
@@ -46,7 +46,7 @@ class Magis:
                     tlv = bytes.fromhex("700405000500760a26bf00f0000083900000")
                 else:
                     assert t[-4:] == L.execute(0); tlv = interprete(t[4:2 + t[1]], self.puce)
-                derniere = reponse(tlv); key(self.w, abime(derniere, self.bruit))
+                derniere = tlv; key(self.w, abime(reponse(tlv), self.bruit))
                 if self.puce.traine and t[0] == 0x43 and self.puce.f == 0x3F00:
                     asyncio.create_task(self.retard())
 
