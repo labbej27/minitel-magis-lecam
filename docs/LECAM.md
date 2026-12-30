@@ -352,7 +352,7 @@ Réponse relevée quand les fiches 3 à 10 sont vides : `0B 04 18 90 00 00`. R09
 
 ### Lire plusieurs morceaux par réponse ✅
 
-Vérifié sur mon Magis le 30 décembre 2026 : jusqu'à 9 blocs dans une réponse, pour le répertoire `6F11`. La version pour `6F3A` (`prog_fiches`) n'a tourné que sur simulateur. Le service ne le fait que si la réponse à la mise en mode arrive à 1200 bauds, ce que MiniPavi ne permet pas.
+Vérifié sur mon Magis le 30 décembre 2026 : jusqu'à 9 blocs dans une réponse, pour le répertoire `6F11`. La version pour `6F3A` (`prog_fiches`) parcourt aussi ma carte, mais ce répertoire y est vide : avec des fiches, elle n'a tourné que sur simulateur. Le service ne le fait que si la réponse à la mise en mode arrive à 1200 bauds, ce que MiniPavi ne permet pas.
 
 Le programme boucle : INPUT, SEND de l'en-tête et des 26 octets lus, puis ADD (`88 0A 1A`) sur l'adresse basse. Il finit par un SEND de l'en-tête seul, qui sert de marque de fin. Chaque SEND donne un bloc numéroté, 15 au plus. Le serveur garde les blocs justes et redemande à partir du premier qui manque (`1F 3C 2A 6n 0D`). L'adresse contenue dans chaque bloc permet de vérifier qu'il est à sa place. Si la série échoue, le service reprend la lecture morceau par morceau. Voir `prog_serie` et `prog_fiches` dans `carte.py`.
 
