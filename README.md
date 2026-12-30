@@ -20,7 +20,8 @@ Pour faire la même chose depuis un ordinateur avec un lecteur PC/SC, voir [mini
 |---|---|---|
 | Lire le répertoire personnel (`6F11`) | oui | **oui** |
 | Ajouter une fiche | oui | **oui** |
-| Modifier ou supprimer une fiche du répertoire personnel | oui | pas encore essayé |
+| Supprimer une fiche du répertoire personnel | oui | **oui** |
+| Modifier une fiche du répertoire personnel | oui | pas encore essayé |
 | Annuler la dernière écriture | oui | pas encore essayé |
 | Lire le second répertoire (`6F3A`) | oui | **oui** |
 | Écrire dans le second répertoire | oui | **oui** |
@@ -28,7 +29,7 @@ Pour faire la même chose depuis un ordinateur avec un lecteur PC/SC, voir [mini
 
 Une lecture de 10 fiches prend environ 2 min 30, un ajout 3 min 40 avec les vérifications : le Minitel n'émet qu'à 75 bauds.
 
-Le lecteur sait aussi retourner le modem pour répondre à 1200 bauds. La passerelle MiniPavi ne le permet pas, mais le [modem retournable](docs/MODEM.md) de ce dépôt, si : mon Magis lit alors les 10 fiches en 15 s et fait un ajout vérifié en 37 s. Ces durées ont été relevées sur mon réseau local. La version du dépôt marche aussi par le réseau téléphonique, avec la correction d'erreurs du Minitel. Le service reconnaît tout seul une ligne rapide et demande alors plusieurs morceaux par réponse ; `--lent` l'en empêche.
+Le lecteur sait aussi retourner le modem pour répondre à 1200 bauds. La passerelle MiniPavi ne le permet pas, mais le [modem retournable](docs/MODEM.md) de ce dépôt, si : mon Magis lit alors les 10 fiches en 15 s et fait un ajout vérifié en 37 s, une suppression en 32 s. Ces durées ont été relevées sur mon réseau local. La version du dépôt marche aussi par le réseau téléphonique, avec la correction d'erreurs du Minitel. Le service reconnaît tout seul une ligne rapide et demande alors plusieurs morceaux par réponse ; `--lent` l'en empêche.
 
 ## ⚠️ Avant d'écrire sur une carte
 
